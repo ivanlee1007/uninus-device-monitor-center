@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.6";
+const CARD_VERSION = "0.8.7";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -2409,7 +2409,6 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       });
     const payload = {
       name: form.name,
-      device_id: form.device_id,
       rep_entity: form.rep_entity,
       rep_mode: form.rep_mode,
       rep_attribute: form.rep_attribute || "",
@@ -2419,9 +2418,13 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     const subentryId = form.subentry_id;
     this._deviceForm = null;
     if (subentryId) {
+      // update_device: device_id is immutable and is deliberately NOT part of
+      // the service schema; HA rejects unknown keys ("not a valid option at
+      // 'device_id'"), so only the add path may carry a device_id.
       payload.subentry_id = subentryId;
       await this._settingsCall(SERVICE_UPDATE_DEVICE, payload);
     } else {
+      payload.device_id = form.device_id;
       await this._settingsCall(SERVICE_ADD_DEVICE, payload);
     }
   }

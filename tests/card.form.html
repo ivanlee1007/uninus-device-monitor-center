@@ -155,6 +155,27 @@
       Array.isArray(d.labels) && d.labels.length === 1 && d.labels[0].entity_id === "sensor.d",
       JSON.stringify(d));
 
+    // --- regression: EDIT path (update_device) must NOT send device_id ---
+    // HA rejects service keys absent from the schema ("not a valid option at
+    // 'device_id'"). device_id is immutable, so update_device's schema omits
+    // it; add and edit used to share one payload that always carried device_id,
+    // so every device edit (e.g. adding a sub-label) failed.
+    el._deviceForm = {
+      subentry_id: "sub-1", name: "P130", device_id: "dev2",
+      rep_entity: "switch.c", rep_mode: "state", rep_attribute: "",
+      labels: [], group_id: "",
+    };
+    serviceCalls.length = 0;
+    el._settingsAction("save-device");
+    await sleep(60);
+    const upCall = serviceCalls[0] || {};
+    check("edit calls update_device", upCall.service === "update_device", "service=" + upCall.service);
+    const ud = upCall.data || {};
+    check("update payload omits device_id", !("device_id" in ud), "keys=" + Object.keys(ud).join(","));
+    check("update payload carries subentry_id + fields",
+      ud.subentry_id === "sub-1" && ud.name === "P130" && ud.rep_entity === "switch.c",
+      JSON.stringify(ud));
+
     // --- validation: empty save -> error; editing a field clears it; valid save works ---
     el._settingsAction("add-device");
     await sleep(40);
