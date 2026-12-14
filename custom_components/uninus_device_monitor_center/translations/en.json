@@ -1,0 +1,113 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up UNiNUS Device Monitoring Center",
+        "description": "Create a monitoring center. After creation, add monitored devices from this integration's entry page (Add monitored device). Multiple centers are allowed.",
+        "data": {
+          "name": "Center name"
+        },
+        "data_description": {
+          "name": "Leave empty to use the default name."
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "device": {
+      "entry_type": "Monitored device",
+      "initiate_flow": {
+        "user": "Add monitored device",
+        "reconfigure": "Edit monitored device"
+      },
+      "step": {
+        "user": {
+          "title": "Add monitored device",
+          "description": "Pick the device and its representative entity. Sub-labels are managed in the following steps.",
+          "data": {
+            "name": "Display name",
+            "device_id": "Device",
+            "rep_entity": "Representative entity",
+            "rep_mode": "Representative display mode",
+            "rep_attribute": "Representative attribute"
+          },
+          "data_description": {
+            "name": "Leave empty to use the device name.",
+            "device_id": "A device can be monitored only once per center.",
+            "rep_entity": "The entity whose value represents this device card.",
+            "rep_mode": "state = entity value, attribute = an attribute value, name_only = name only.",
+            "rep_attribute": "Only used when the display mode is attribute."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit monitored device",
+          "description": "The subentry identity stays the same; sub-labels are managed in the following steps.",
+          "data": {
+            "name": "Display name",
+            "device_id": "Device",
+            "rep_entity": "Representative entity",
+            "rep_mode": "Representative display mode",
+            "rep_attribute": "Representative attribute"
+          },
+          "data_description": {
+            "name": "Leave empty to use the device name.",
+            "device_id": "A device can be monitored only once per center.",
+            "rep_entity": "The entity whose value represents this device card.",
+            "rep_mode": "state = entity value, attribute = an attribute value, name_only = name only.",
+            "rep_attribute": "Only used when the display mode is attribute."
+          }
+        },
+        "labels": {
+          "title": "Sub-labels",
+          "description": "Choose an action from the dropdown; the current sub-label list is shown as options. The list is unbounded.",
+          "data": {
+            "label_action": "Action"
+          },
+          "data_description": {
+            "label_action": "Add, edit or delete a label, then pick Done and save to finish."
+          }
+        },
+        "label": {
+          "title": "Sub-label",
+          "data": {
+            "label_entity": "Entity",
+            "label_mode": "Display mode",
+            "label_attribute": "Attribute"
+          },
+          "data_description": {
+            "label_entity": "Must belong to the monitored device.",
+            "label_mode": "state = entity value, attribute = an attribute value, name_only = name only.",
+            "label_attribute": "Only used when the display mode is attribute."
+          }
+        }
+      },
+      "error": {
+        "attribute_required": "An attribute name is required when the display mode is attribute.",
+        "device_already_monitored": "This device is already monitored by another subentry of this center.",
+        "device_not_found": "The selected device no longer exists.",
+        "device_required": "A device must be selected.",
+        "duplicate_label_entity": "This entity is already used by another sub-label.",
+        "entity_not_found": "The selected entity no longer exists.",
+        "entity_not_in_device": "The selected entity does not belong to the chosen device.",
+        "invalid_device_id": "The device id is not valid.",
+        "invalid_entity_id": "The entity id is not valid.",
+        "invalid_label": "The sub-label data is not valid.",
+        "invalid_labels": "The sub-label list is not valid.",
+        "invalid_mode": "The display mode is not valid.",
+        "invalid_payload": "The submitted data is not valid.",
+        "name_too_long": "The display name is too long.",
+        "unexpected_key": "Unexpected data was submitted."
+      },
+      "abort": {
+        "reconfigure_successful": "The monitored device was updated."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "summary": {
+        "name": "Monitoring summary"
+      }
+    }
+  }
+}

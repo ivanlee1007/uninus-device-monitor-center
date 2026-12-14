@@ -36,6 +36,24 @@ Home Assistant 裝置健康監控中心:custom integration(`uninus_device_monito
 6. **設定surface 使用 HA 原生 Options Flow**(config subentry + 原生 selector),五分頁:裝置與子卡 /
    全域嚴重等級規則 / 告警規則 / 群組標籤 / 稽核記錄。
 
+## 開發驗證
+
+```bash
+# 單元測試 + 真實 Core config-flow 測試
+# (需安裝 homeassistant 的 venv;本機使用 uninus-water-control 的 .venv,HA 2025.12)
+python -m unittest discover -s tests -v
+
+# Lint / 語法 / JSON
+ruff check .
+python -m compileall -q custom_components tests
+python -m json.tool custom_components/uninus_device_monitor_center/manifest.json
+```
+
+- CI(GitHub Actions)pinned `homeassistant==2025.12.0`;目標主機 `.223` 為 HA 2026.12.0。
+  跨版 API 差異已對照原始碼確認(subentry flow 簽名 2025.12 與 2026.12 一致,見 docs/00);
+  2026.12 專屬的 probatio 序列化守衛測試在舊版自動 skip。
+- 所有 zh-Hant 交付物(含 commit message)提交前過 `zh_hant_scan.py`。
+
 ## 授權
 
 Apache-2.0(與舊專案一致)。

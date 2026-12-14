@@ -1,0 +1,113 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "設定 UNiNUS 設備監控中心",
+        "description": "建立一個監控中心;完成後從本整合的項目頁「新增監視裝置」加入受監視裝置。允許建立多個監控中心。",
+        "data": {
+          "name": "監控中心名稱"
+        },
+        "data_description": {
+          "name": "留空則使用預設名稱。"
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "device": {
+      "entry_type": "監視裝置",
+      "initiate_flow": {
+        "user": "新增監視裝置",
+        "reconfigure": "編輯監視裝置"
+      },
+      "step": {
+        "user": {
+          "title": "新增監視裝置",
+          "description": "選擇裝置與其代表 entity;子標籤於後續步驟管理。",
+          "data": {
+            "name": "顯示名稱",
+            "device_id": "裝置",
+            "rep_entity": "代表 Entity",
+            "rep_mode": "代表顯示方式",
+            "rep_attribute": "代表屬性"
+          },
+          "data_description": {
+            "name": "留空則使用裝置名稱。",
+            "device_id": "同一監控中心內,一台裝置只能被監視一次。",
+            "rep_entity": "以此 entity 的值代表該裝置子卡。",
+            "rep_mode": "state=entity 值、attribute=屬性值、name_only=僅名稱。",
+            "rep_attribute": "僅在顯示方式為 attribute 時使用。"
+          }
+        },
+        "reconfigure": {
+          "title": "編輯監視裝置",
+          "description": "子項目身分保持不變;子標籤於後續步驟管理。",
+          "data": {
+            "name": "顯示名稱",
+            "device_id": "裝置",
+            "rep_entity": "代表 Entity",
+            "rep_mode": "代表顯示方式",
+            "rep_attribute": "代表屬性"
+          },
+          "data_description": {
+            "name": "留空則使用裝置名稱。",
+            "device_id": "同一監控中心內,一台裝置只能被監視一次。",
+            "rep_entity": "以此 entity 的值代表該裝置子卡。",
+            "rep_mode": "state=entity 值、attribute=屬性值、name_only=僅名稱。",
+            "rep_attribute": "僅在顯示方式為 attribute 時使用。"
+          }
+        },
+        "labels": {
+          "title": "子標籤",
+          "description": "由下拉選單選擇動作;目前子標籤清單以選項呈現,數量不限。",
+          "data": {
+            "label_action": "動作"
+          },
+          "data_description": {
+            "label_action": "新增、編輯或刪除子標籤,最後選「完成並儲存」結束。"
+          }
+        },
+        "label": {
+          "title": "子標籤",
+          "data": {
+            "label_entity": "Entity",
+            "label_mode": "顯示方式",
+            "label_attribute": "屬性"
+          },
+          "data_description": {
+            "label_entity": "必須屬於所選監視裝置。",
+            "label_mode": "state=entity 值、attribute=屬性值、name_only=僅名稱。",
+            "label_attribute": "僅在顯示方式為 attribute 時使用。"
+          }
+        }
+      },
+      "error": {
+        "attribute_required": "顯示方式為 attribute 時必須填寫屬性名稱。",
+        "device_already_monitored": "此裝置已被本監控中心的另一個子項目監視。",
+        "device_not_found": "所選裝置已不存在。",
+        "device_required": "必須選擇一個裝置。",
+        "duplicate_label_entity": "此 entity 已被其他子標籤使用。",
+        "entity_not_found": "所選 entity 已不存在。",
+        "entity_not_in_device": "所選 entity 不屬於所選裝置。",
+        "invalid_device_id": "裝置 id 格式不正確。",
+        "invalid_entity_id": "entity id 格式不正確。",
+        "invalid_label": "子標籤資料格式不正確。",
+        "invalid_labels": "子標籤清單格式不正確。",
+        "invalid_mode": "顯示方式不正確。",
+        "invalid_payload": "提交的資料格式不正確。",
+        "name_too_long": "顯示名稱過長。",
+        "unexpected_key": "提交了未預期的資料欄位。"
+      },
+      "abort": {
+        "reconfigure_successful": "監視裝置已更新。"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "summary": {
+        "name": "監控摘要"
+      }
+    }
+  }
+}

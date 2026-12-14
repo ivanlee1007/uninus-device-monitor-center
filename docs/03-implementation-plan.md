@@ -6,33 +6,38 @@
 
 ## 1. Repo 結構
 
+> M1 已落地者為實際檔案;標註里程碑者為規劃中模組(該里程碑落地時以本樹為準同步)。
+
 ```
 uninus-device-monitor-center/
 ├── custom_components/uninus_device_monitor_center/
 │   ├── manifest.json            # 鍵序:domain → name → 字母序(hassfest)
-│   ├── __init__.py              # entry 生命週期、WS 註冊、service 註冊、www 靜態路徑
-│   ├── const.py                 # 常數、CARD_VERSION(版本契約之一)
-│   ├── config_flow.py           # OptionsFlowManager 主選單(五分頁)+ 各分頁 subflow
-│   ├── device_subentries.py     # ConfigSubentryFlow:新增/編輯/刪除監視裝置
-│   ├── health.py                # 純函數等級判定器(參考舊 repo health.py 移植)
-│   ├── severity_rules.py        # 全域規則模型:domain/device_class 匹配、先命中優先
-│   ├── alert_rules.py           # 告警規則模型:等級綁定、service/target/data 驗證、cooldown/靜音
-│   ├── alert_dispatch.py        # state-change listener → 判定 → dispatch(後端 24/7)
-│   ├── audit_store.py           # JSONL ring buffer Store(保留天數、CSV 匯出)
-│   ├── groups.py                # 群組定義與成員歸屬
-│   ├── snapshot_ws.py           # WebSocket snapshot feed(參考舊 inventory_ha 投影 + entity read permission)
-│   ├── sensor.py                # summary sensor(各等級計數 + active 告警數)
-│   ├── services.yaml            # evaluate_health(response-only)、test_alert_rule、export_audit、set_display_order
+│   ├── __init__.py              # entry 生命週期 + update listener(runtime 原地重建,不 reload)
+│   ├── const.py                 # 常數:domain、subentry 型別、payload 鍵、版本契約
+│   ├── records.py               # 純裝置記錄模型與驗證(無 HA 依賴,可單元測試)
+│   ├── runtime.py               # CenterRuntime:per-entry 投影 + subscribe/rebuild
+│   ├── config_flow.py           # CenterConfigFlow(多實例)+ DeviceSubentryFlow(核心欄位+子標籤選單)
+│   ├── sensor.py                # summary sensor(裝置數/子標籤數/隔離計數)
+│   ├── www/                     # (M2) companion card JS + .gz
+│   ├── services.yaml            # (M5) evaluate_health / test_alert_rule / export_audit / set_display_order
+│   ├── health.py                # (M3) 純函數等級判定器(參考舊 repo health.py 移植)
+│   ├── severity_rules.py        # (M3) 全域規則模型:domain/device_class 匹配、先命中優先
+│   ├── alert_rules.py           # (M5) 告警規則模型:等級綁定、service/target/data 驗證、cooldown/靜音
+│   ├── alert_dispatch.py        # (M5) state-change listener → 判定 → dispatch(後端 24/7)
+│   ├── audit_store.py           # (M6) JSONL ring buffer Store(保留天數、CSV 匯出)
+│   ├── groups.py                # (M6) 群組定義與成員歸屬
+│   ├── snapshot_ws.py           # (M2) WebSocket snapshot feed(參考舊 inventory_ha 投影 + entity read permission)
 │   ├── strings.json
 │   ├── translations/en.json
 │   ├── translations/zh-Hant.json
-│   ├── www/uninus-device-monitor-center-card.js (+ .gz)
-│   �── brand/icon.png
+│   └── brand/icon.png           # (M7 發行準備)
 ├── hacs.json
 ├── LICENSE                      # Apache-2.0
-├── docs/                        # 本目錄(需求/設計/計畫/血緣/mockup)
-├── scripts/                     # release zip 組建等(參考舊 repo)
-└── tests/                       # pytest + 卡片 harness
+├── pyproject.toml               # 版本契約(== manifest version)+ ruff 設定
+├── .github/workflows/ci.yml     # unittest + compileall + json.tool + ruff(HA 2025.12 pinned)
+├── docs/                        # 需求/設計/計畫/血緣/mockup
+├── scripts/                     # (M7) release zip 組建等(參考舊 repo)
+└── tests/                       # unittest:純驗證 + 真實 Core harness(native_base.py)
 ```
 
 ## 2. Config 模型
@@ -130,7 +135,7 @@ uninus-device-monitor-center/
 | 里程碑 | 內容 | 驗收criteria |
 |--------|------|--------------|
 | M0 | Repo 文件基準(本 commit) | 文件齊、zh-Hant CLEAN、GitHub repo 建立並推送 |
-| M1 | Integration 骨架:manifest/const/config entry + subentry CRUD + summary sensor | pytest 綠;Options Flow 可新增/編輯/刪除裝置;sensor 計數正確 |
+| M1 | Integration 骨架:manifest/const/config entry + subentry CRUD + summary sensor | pytest 綠;原生 subentry UI(項目頁新增/編輯/刪除)可增修刪裝置;sensor 計數正確 |
 | M2 | Snapshot WS + 卡片 grid 模式(子卡 + KPI + 篩選 + 抽屜) | 卡片顯示真實 subentry 裝置;抽屜内容與後端一致;contract/geometry 測試綠 |
 | M3 | 嚴重等級規則引擎 + 全域規則設定分頁 + 顏色落地 | 規則改動即時反映在卡片;先命中/涵蓋/unavailable 行為正確 |
 | M4 | 熱力磚牆模式 + 排列模式(set_display_order service) | 模式切換持久化;拖曳順序重開卡片後保留 |
