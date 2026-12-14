@@ -292,6 +292,138 @@
           "description": "只匯出最近 N 天;留空 = 全部。"
         }
       }
+    },
+    "add_device": {
+      "name": "新增監視裝置",
+      "description": "為監控中心建立一台裝置 subentry。驗證 registry(裝置存在、未重複監控、代表與子標籤 entity 屬於該裝置)。回傳新 subentry id。",
+      "fields": {
+        "entry_id": {
+          "name": "監控中心",
+          "description": "要新增裝置的監控中心。"
+        },
+        "name": {
+          "name": "裝置名稱",
+          "description": "顯示名稱;留白時使用 HA 裝置名稱。"
+        },
+        "device_id": {
+          "name": "HA 裝置 id",
+          "description": "裝置 registry id(卡片裝置 picker 會送入)。"
+        },
+        "rep_entity": {
+          "name": "代表 Entity",
+          "description": "必須存在且屬於該裝置。"
+        },
+        "rep_mode": {
+          "name": "顯示方式",
+          "description": "狀態 / 屬性 / 僅名稱。"
+        },
+        "rep_attribute": {
+          "name": "屬性",
+          "description": "顯示方式為屬性時必填。"
+        },
+        "labels": {
+          "name": "子標籤",
+          "description": "{entity_id, mode, attribute, severity} 清單;每個 entity 必須屬於該裝置。"
+        },
+        "group_id": {
+          "name": "群組",
+          "description": "可選群組 id;留白 = 無群組。"
+        }
+      }
+    },
+    "update_device": {
+      "name": "編輯監視裝置",
+      "description": "就地編輯一台裝置 subentry;device_id 不可變(欲變更請刪除後重加)。group_id 留白 = 解除群組歸屬;未提供的欄位保留原值。",
+      "fields": {
+        "entry_id": {
+          "name": "監控中心",
+          "description": "該裝置所屬的監控中心。"
+        },
+        "subentry_id": {
+          "name": "裝置 subentry id",
+          "description": "要編輯的 subentry。"
+        },
+        "name": {
+          "name": "裝置名稱",
+          "description": "顯示名稱;留白時使用 HA 裝置名稱。"
+        },
+        "rep_entity": {
+          "name": "代表 Entity",
+          "description": "必須存在且屬於該裝置。"
+        },
+        "rep_mode": {
+          "name": "顯示方式",
+          "description": "狀態 / 屬性 / 僅名稱。"
+        },
+        "rep_attribute": {
+          "name": "屬性",
+          "description": "顯示方式為屬性時必填。"
+        },
+        "labels": {
+          "name": "子標籤",
+          "description": "{entity_id, mode, attribute, severity} 的完整取代清單。"
+        },
+        "group_id": {
+          "name": "群組",
+          "description": "群組 id;留白 = 解除群組歸屬。"
+        }
+      }
+    },
+    "remove_device": {
+      "name": "刪除監視裝置",
+      "description": "刪除一台裝置 subentry。稽核歷史依設計仍引用舊 id(附加式)。",
+      "fields": {
+        "entry_id": {
+          "name": "監控中心",
+          "description": "該裝置所屬的監控中心。"
+        },
+        "subentry_id": {
+          "name": "裝置 subentry id",
+          "description": "要刪除的 subentry。"
+        }
+      }
+    },
+    "save_severity_rules": {
+      "name": "儲存嚴重等級規則",
+      "description": "取代全域嚴重等級規則清單(先命中者勝)。後端驗證;合併寫入 entry options。",
+      "fields": {
+        "entry_id": {
+          "name": "監控中心",
+          "description": "要取代規則的監控中心。"
+        },
+        "rules": {
+          "name": "規則",
+          "description": "有序規則清單;每筆 {condition: {type, value}, severity, color}。"
+        }
+      }
+    },
+    "save_alert_rules": {
+      "name": "儲存告警規則",
+      "description": "取代告警規則清單。每筆規則把一個嚴重等級綁定到已註冊 service 呼叫;後端驗證(allowlist、無模板)。",
+      "fields": {
+        "entry_id": {
+          "name": "監控中心",
+          "description": "要取代告警規則的監控中心。"
+        },
+        "rules": {
+          "name": "規則",
+          "description": "規則清單;每筆綁定 severity → service 呼叫(target/data/cooldown)。"
+        }
+      }
+    },
+    "save_groups": {
+      "name": "儲存群組標籤",
+      "description": "取代群組定義(id → {name})。成員歸屬存在裝置 subentry(update_device);刪除群組使其成員變為無群組。",
+      "fields": {
+        "entry_id": {
+          "name": "監控中心",
+          "description": "要取代群組的監控中心。"
+        },
+        "groups": {
+          "name": "群組",
+          "description": "群組 id → {name} 映射。"
+        }
+      }
     }
   }
 }

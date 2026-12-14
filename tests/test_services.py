@@ -12,14 +12,24 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
+from homeassistant.exceptions import HomeAssistantError
 from native_base import NativeCase
 
 from custom_components.uninus_device_monitor_center.const import (
+    CONF_ALERT_RULES,
     CONF_DISPLAY_ORDER,
+    CONF_GROUPS,
+    CONF_SEVERITY_RULES,
     DOMAIN,
+    SERVICE_ADD_DEVICE,
     SERVICE_EXPORT_AUDIT,
+    SERVICE_REMOVE_DEVICE,
+    SERVICE_SAVE_ALERT_RULES,
+    SERVICE_SAVE_GROUPS,
+    SERVICE_SAVE_SEVERITY_RULES,
     SERVICE_SET_DISPLAY_ORDER,
     SERVICE_TEST_ALERT_RULE,
+    SERVICE_UPDATE_DEVICE,
 )
 from custom_components.uninus_device_monitor_center.runtime import CenterRuntime
 from custom_components.uninus_device_monitor_center.services import (
@@ -245,7 +255,18 @@ class TestServicesYamlContract(unittest.TestCase):
         )
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         self.assertEqual(
-            {"set_display_order", "test_alert_rule", "export_audit"}, set(data)
+            {
+                "set_display_order",
+                "test_alert_rule",
+                "export_audit",
+                "add_device",
+                "update_device",
+                "remove_device",
+                "save_severity_rules",
+                "save_alert_rules",
+                "save_groups",
+            },
+            set(data),
         )
         for name, spec in data.items():
             fields = (spec or {}).get("fields") or {}
@@ -255,9 +276,14 @@ class TestServicesYamlContract(unittest.TestCase):
         import yaml
 
         from custom_components.uninus_device_monitor_center.services import (
+            ADD_DEVICE_SCHEMA,
             EXPORT_AUDIT_SCHEMA,
+            REMOVE_DEVICE_SCHEMA,
+            SAVE_GROUPS_SCHEMA,
+            SAVE_RULES_SCHEMA,
             SERVICE_SCHEMA,
             TEST_ALERT_SCHEMA,
+            UPDATE_DEVICE_SCHEMA,
         )
 
         path = (
@@ -283,6 +309,220 @@ class TestServicesYamlContract(unittest.TestCase):
             schema_fields(EXPORT_AUDIT_SCHEMA),
             set(data["export_audit"]["fields"]),
         )
+        self.assertEqual(
+            schema_fields(ADD_DEVICE_SCHEMA),
+            set(data["add_device"]["fields"]),
+        )
+        self.assertEqual(
+            schema_fields(UPDATE_DEVICE_SCHEMA),
+            set(data["update_device"]["fields"]),
+        )
+        self.assertEqual(
+            schema_fields(REMOVE_DEVICE_SCHEMA),
+            set(data["remove_device"]["fields"]),
+        )
+        self.assertEqual(
+            schema_fields(SAVE_RULES_SCHEMA),
+            set(data["save_severity_rules"]["fields"]),
+        )
+        self.assertEqual(
+            schema_fields(SAVE_RULES_SCHEMA),
+            set(data["save_alert_rules"]["fields"]),
+        )
+        self.assertEqual(
+            schema_fields(SAVE_GROUPS_SCHEMA),
+            set(data["save_groups"]["fields"]),
+        )
+
+
+class DeviceManagementServiceTests(NativeCase):
+    """M8: the in-card settings management services (docs/02 §9 surface).
+
+    Every write the front-end settings page performs rides these services,
+    so the registry-level invariants of the subentry flow (device exists,
+    not already monitored, entities belong to the device) must hold here too.
+    """
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        async_register_services(self.hass)
+        self.entry = self.make_entry()
+        self.dev = self.make_device(self.entry, "dev-m8")
+        self.ent = self.make_entity(self.dev, "e-m8")
+        self.ent_b = self.make_entity(self.dev, "e-m8b")
+        self.other_dev = self.make_device(self.entry, "dev-m8x")
+        self.other_ent = self.make_entity(self.other_dev, "e-m8x")
+
+    async def call(self, service, **data):
+        return await self.hass.services.async_call(
+            DOMAIN,
+            service,
+            {"entry_id": self.entry.entry_id, **data},
+            blocking=True,
+        )
+
+    async def call_with_response(self, service, **data):
+        return await self.hass.services.async_call(
+            DOMAIN,
+            service,
+            {"entry_id": self.entry.entry_id, **data},
+            blocking=True,
+            return_response=True,
+        )
+
+    async def test_add_device_creates_subentry(self):
+        result = await self.call_with_response(
+            SERVICE_ADD_DEVICE,
+            name="灌溉區 1",
+            device_id=self.dev.id,
+            rep_entity=self.ent.entity_id,
+            rep_mode="state",
+            labels=[{"entity_id": self.ent_b.entity_id, "mode": "state"}],
+        )
+        subentry_id = result["subentry_id"]
+        self.assertIn(subentry_id, self.entry.subentries)
+        subentry = self.entry.subentries[subentry_id]
+        self.assertEqual("灌溉區 1", subentry.title)
+        self.assertEqual(self.dev.id, subentry.data["device_id"])
+        self.assertEqual(self.ent.entity_id, subentry.data["rep_entity"])
+        self.assertEqual(1, len(subentry.data["labels"]))
+
+    async def test_add_device_rejects_duplicate_device(self):
+        await self.call(
+            SERVICE_ADD_DEVICE,
+            name="A",
+            device_id=self.dev.id,
+            rep_entity=self.ent.entity_id,
+            rep_mode="state",
+        )
+        with self.assertRaises(HomeAssistantError) as ctx:
+            await self.call(
+                SERVICE_ADD_DEVICE,
+                name="B",
+                device_id=self.dev.id,
+                rep_entity=self.ent.entity_id,
+                rep_mode="state",
+            )
+        self.assertIn("device_already_monitored", str(ctx.exception))
+
+    async def test_add_device_rejects_unknown_device_and_foreign_entity(self):
+        with self.assertRaises(HomeAssistantError) as ctx:
+            await self.call(
+                SERVICE_ADD_DEVICE,
+                name="A",
+                device_id="ghost-device",
+                rep_entity=self.ent.entity_id,
+                rep_mode="state",
+            )
+        self.assertIn("device_not_found", str(ctx.exception))
+        with self.assertRaises(HomeAssistantError) as ctx:
+            await self.call(
+                SERVICE_ADD_DEVICE,
+                name="A",
+                device_id=self.dev.id,
+                rep_entity=self.other_ent.entity_id,
+                rep_mode="state",
+            )
+        self.assertIn("entity_not_in_device", str(ctx.exception))
+
+    async def test_update_device_edits_in_place(self):
+        result = await self.call_with_response(
+            SERVICE_ADD_DEVICE,
+            name="Old",
+            device_id=self.dev.id,
+            rep_entity=self.ent.entity_id,
+            rep_mode="state",
+            group_id="g1",
+        )
+        subentry_id = result["subentry_id"]
+        await self.call(
+            SERVICE_UPDATE_DEVICE,
+            subentry_id=subentry_id,
+            name="New",
+            rep_mode="attribute",
+            rep_attribute="feels_like",
+            group_id="",
+        )
+        subentry = self.entry.subentries[subentry_id]
+        self.assertEqual("New", subentry.title)
+        self.assertEqual("attribute", subentry.data["rep_mode"])
+        self.assertEqual("feels_like", subentry.data["rep_attribute"])
+        # Unassigned groups normalize to group_id=None (validate_core_payload
+        # always emits the full canonical key set).
+        self.assertIsNone(subentry.data["group_id"])
+        # device_id is immutable through the service.
+        self.assertEqual(self.dev.id, subentry.data["device_id"])
+
+    async def test_update_and_remove_unknown_subentry_raise(self):
+        with self.assertRaises(HomeAssistantError):
+            await self.call(SERVICE_UPDATE_DEVICE, subentry_id="ghost", name="X")
+        with self.assertRaises(HomeAssistantError):
+            await self.call(SERVICE_REMOVE_DEVICE, subentry_id="ghost")
+
+    async def test_remove_device_deletes_subentry(self):
+        result = await self.call_with_response(
+            SERVICE_ADD_DEVICE,
+            name="A",
+            device_id=self.dev.id,
+            rep_entity=self.ent.entity_id,
+            rep_mode="state",
+        )
+        await self.call(SERVICE_REMOVE_DEVICE, subentry_id=result["subentry_id"])
+        self.assertNotIn(result["subentry_id"], self.entry.subentries)
+
+    async def test_save_severity_rules_merges_into_options(self):
+        entry = self.make_entry(
+            "Rules", options={"audit_retention_days": 30}
+        )
+        rules = [
+            {
+                "condition": {"type": "domain", "value": "sensor"},
+                "severity": "warning",
+                "color": "#ff9800",
+            }
+        ]
+        await self.hass.services.async_call(
+            DOMAIN,
+            SERVICE_SAVE_SEVERITY_RULES,
+            {"entry_id": entry.entry_id, "rules": rules},
+            blocking=True,
+        )
+        self.assertEqual(rules, entry.options[CONF_SEVERITY_RULES])
+        self.assertEqual(30, entry.options["audit_retention_days"])
+        with self.assertRaises(HomeAssistantError):
+            await self.hass.services.async_call(
+                DOMAIN,
+                SERVICE_SAVE_SEVERITY_RULES,
+                {
+                    "entry_id": entry.entry_id,
+                    "rules": [
+                        {
+                            "condition": {"type": "domain", "value": "sensor"},
+                            "severity": "offline",
+                            "color": "#ff9800",
+                        }
+                    ],
+                },
+                blocking=True,
+            )
+
+    async def test_save_alert_rules_and_groups(self):
+        alert = {
+            "id": "abc123",
+            "severity": "offline",
+            "service": "demo_alert.fire",
+            "target": {},
+            "data": {},
+            "cooldown_seconds": 1800,
+            "enabled": True,
+        }
+        await self.call(SERVICE_SAVE_ALERT_RULES, rules=[alert])
+        self.assertEqual([alert], self.entry.options[CONF_ALERT_RULES])
+        groups = {"g1": {"name": "灌溉系統"}}
+        await self.call(SERVICE_SAVE_GROUPS, groups=groups)
+        self.assertEqual(groups, self.entry.options[CONF_GROUPS])
+        with self.assertRaises(HomeAssistantError):
+            await self.call(SERVICE_SAVE_GROUPS, groups={"BAD ID!": {"name": "x"}})
 
 
 if __name__ == "__main__":

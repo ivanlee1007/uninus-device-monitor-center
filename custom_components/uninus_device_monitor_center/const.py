@@ -219,6 +219,23 @@ NO_GROUP_VALUE = "__no_group__"
 CONF_DEVICE_ACTION = "device_action"
 ACTION_DEVICE_PREFIX = "device:"
 
+# -- M8: front-end settings management services (in-card settings surface) ----
+# The card's ⚙ opens an in-Lovelace settings page; every write goes through
+# one of these services so validation stays backend-side (the card never
+# writes entry state directly — docs/02 §8 principle). Device CRUD maps onto
+# the subentry APIs (async_add/update/remove_subentry), whose update
+# listeners reload the runtime projection automatically.
+SERVICE_ADD_DEVICE = "add_device"
+SERVICE_UPDATE_DEVICE = "update_device"
+SERVICE_REMOVE_DEVICE = "remove_device"
+SERVICE_SAVE_SEVERITY_RULES = "save_severity_rules"
+SERVICE_SAVE_ALERT_RULES = "save_alert_rules"
+SERVICE_SAVE_GROUPS = "save_groups"
+
+CONF_SERVICE_SUBENTRY_ID = "subentry_id"
+CONF_SERVICE_RULES = "rules"
+CONF_SERVICE_GROUPS = "groups"
+
 # export_audit service (docs/03 §3.3: export_audit service → CSV).
 SERVICE_EXPORT_AUDIT = "export_audit"
 CONF_SERVICE_SEVERITY = "severity"

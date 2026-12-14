@@ -211,6 +211,18 @@ class TranslationContractTests(unittest.TestCase):
             "set_display_order": {"entry_id", "subentry_ids"},
             "test_alert_rule": {"entry_id", "rule_id"},
             "export_audit": {"entry_id", "device_id", "severity", "days"},
+            "add_device": {
+                "entry_id", "name", "device_id", "rep_entity",
+                "rep_mode", "rep_attribute", "labels", "group_id",
+            },
+            "update_device": {
+                "entry_id", "subentry_id", "name", "rep_entity",
+                "rep_mode", "rep_attribute", "labels", "group_id",
+            },
+            "remove_device": {"entry_id", "subentry_id"},
+            "save_severity_rules": {"entry_id", "rules"},
+            "save_alert_rules": {"entry_id", "rules"},
+            "save_groups": {"entry_id", "groups"},
         }
         for locale_name, locale in (
             ("strings", self.strings),

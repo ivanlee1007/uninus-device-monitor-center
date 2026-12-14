@@ -292,6 +292,138 @@
           "description": "Only the last N days; empty = all."
         }
       }
+    },
+    "add_device": {
+      "name": "Add monitored device",
+      "description": "Create one device subentry for a monitoring center. Validates the registries (device exists, not already monitored, representative and label entities belong to the device). Returns the new subentry id.",
+      "fields": {
+        "entry_id": {
+          "name": "Monitoring center",
+          "description": "The center whose device list gains the device."
+        },
+        "name": {
+          "name": "Device name",
+          "description": "Display name; empty falls back to the HA device name."
+        },
+        "device_id": {
+          "name": "HA device id",
+          "description": "Device registry id (the card's device picker sends it)."
+        },
+        "rep_entity": {
+          "name": "Representative entity",
+          "description": "Must exist and belong to the device."
+        },
+        "rep_mode": {
+          "name": "Display mode",
+          "description": "state / attribute / name_only."
+        },
+        "rep_attribute": {
+          "name": "Attribute",
+          "description": "Required when the display mode is attribute."
+        },
+        "labels": {
+          "name": "Sub-labels",
+          "description": "List of {entity_id, mode, attribute, severity}; every entity must belong to the device."
+        },
+        "group_id": {
+          "name": "Group",
+          "description": "Optional group id; empty = no group."
+        }
+      }
+    },
+    "update_device": {
+      "name": "Update monitored device",
+      "description": "Edit one device subentry in place; device_id is immutable (delete and re-add to change it). An empty group_id unassigns the member; omitted keys keep their stored value.",
+      "fields": {
+        "entry_id": {
+          "name": "Monitoring center",
+          "description": "The center owning the device."
+        },
+        "subentry_id": {
+          "name": "Device subentry id",
+          "description": "The subentry to edit."
+        },
+        "name": {
+          "name": "Device name",
+          "description": "Display name; empty falls back to the HA device name."
+        },
+        "rep_entity": {
+          "name": "Representative entity",
+          "description": "Must exist and belong to the device."
+        },
+        "rep_mode": {
+          "name": "Display mode",
+          "description": "state / attribute / name_only."
+        },
+        "rep_attribute": {
+          "name": "Attribute",
+          "description": "Required when the display mode is attribute."
+        },
+        "labels": {
+          "name": "Sub-labels",
+          "description": "Full replacement list of {entity_id, mode, attribute, severity}."
+        },
+        "group_id": {
+          "name": "Group",
+          "description": "Group id; empty = unassign from any group."
+        }
+      }
+    },
+    "remove_device": {
+      "name": "Remove monitored device",
+      "description": "Delete one device subentry. Audit history keeps referencing the old id by design (append-only).",
+      "fields": {
+        "entry_id": {
+          "name": "Monitoring center",
+          "description": "The center owning the device."
+        },
+        "subentry_id": {
+          "name": "Device subentry id",
+          "description": "The subentry to delete."
+        }
+      }
+    },
+    "save_severity_rules": {
+      "name": "Save severity rules",
+      "description": "Replace the ordered global severity rule list (first hit wins). Backend-validated; merges into the entry options.",
+      "fields": {
+        "entry_id": {
+          "name": "Monitoring center",
+          "description": "The center whose rules are replaced."
+        },
+        "rules": {
+          "name": "Rules",
+          "description": "Ordered rule list; each {condition: {type, value}, severity, color}."
+        }
+      }
+    },
+    "save_alert_rules": {
+      "name": "Save alert rules",
+      "description": "Replace the alert rule list. Each rule binds one severity level to a registered service call; backend-validated (allowlist, no templates).",
+      "fields": {
+        "entry_id": {
+          "name": "Monitoring center",
+          "description": "The center whose alert rules are replaced."
+        },
+        "rules": {
+          "name": "Rules",
+          "description": "Rule list; each binds severity → service call with target/data/cooldown."
+        }
+      }
+    },
+    "save_groups": {
+      "name": "Save group labels",
+      "description": "Replace the group definitions (id → {name}). Membership lives on device subentries (update_device); deleting a group leaves its members unassigned.",
+      "fields": {
+        "entry_id": {
+          "name": "Monitoring center",
+          "description": "The center whose groups are replaced."
+        },
+        "groups": {
+          "name": "Groups",
+          "description": "Mapping of group id → {name}."
+        }
+      }
     }
   }
 }

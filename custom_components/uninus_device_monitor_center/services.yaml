@@ -67,3 +67,155 @@ export_audit:
           max: 3650
           step: 1
           mode: box
+
+# -- M8: in-card settings management (docs/02 §9 front-end surface) ----------
+
+add_device:
+  fields:
+    entry_id:
+      required: true
+      example: "01M9SY9DSSNVYT9JK9NPNKS3AB"
+      selector:
+        text:
+    name:
+      required: true
+      example: "灌溉區 1"
+      selector:
+        text:
+    device_id:
+      required: true
+      example: "device-registry-id"
+      selector:
+        text:
+    rep_entity:
+      required: true
+      example: "sensor.zone1_soil_moisture"
+      selector:
+        entity:
+    rep_mode:
+      required: true
+      example: "state"
+      selector:
+        select:
+          options:
+            - "state"
+            - "attribute"
+            - "name_only"
+    rep_attribute:
+      required: false
+      example: "feels_like"
+      selector:
+        text:
+    labels:
+      required: false
+      example:
+        - entity_id: "binary_sensor.zone1_leak"
+          mode: "name"
+          attribute: null
+          severity: null
+      selector:
+        object:
+    group_id:
+      required: false
+      example: "g1"
+      selector:
+        text:
+
+update_device:
+  fields:
+    entry_id:
+      required: true
+      example: "01M9SY9DSSNVYT9JK9NPNKS3AB"
+      selector:
+        text:
+    subentry_id:
+      required: true
+      example: "subentry-id"
+      selector:
+        text:
+    name:
+      required: false
+      example: "灌溉區 1"
+      selector:
+        text:
+    rep_entity:
+      required: false
+      example: "sensor.zone1_soil_moisture"
+      selector:
+        entity:
+    rep_mode:
+      required: false
+      example: "state"
+      selector:
+        select:
+          options:
+            - "state"
+            - "attribute"
+            - "name_only"
+    rep_attribute:
+      required: false
+      example: "feels_like"
+      selector:
+        text:
+    labels:
+      required: false
+      example: []
+      selector:
+        object:
+    group_id:
+      required: false
+      example: "g1"
+      selector:
+        text:
+
+remove_device:
+  fields:
+    entry_id:
+      required: true
+      example: "01M9SY9DSSNVYT9JK9NPNKS3AB"
+      selector:
+        text:
+    subentry_id:
+      required: true
+      example: "subentry-id"
+      selector:
+        text:
+
+save_severity_rules:
+  fields:
+    entry_id:
+      required: true
+      example: "01M9SY9DSSNVYT9JK9NPNKS3AB"
+      selector:
+        text:
+    rules:
+      required: true
+      example: []
+      selector:
+        object:
+
+save_alert_rules:
+  fields:
+    entry_id:
+      required: true
+      example: "01M9SY9DSSNVYT9JK9NPNKS3AB"
+      selector:
+        text:
+    rules:
+      required: true
+      example: []
+      selector:
+        object:
+
+save_groups:
+  fields:
+    entry_id:
+      required: true
+      example: "01M9SY9DSSNVYT9JK9NPNKS3AB"
+      selector:
+        text:
+    groups:
+      required: true
+      example: {}
+      selector:
+        object:
