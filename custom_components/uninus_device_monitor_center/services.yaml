@@ -1,0 +1,36 @@
+# Describes the format for available services (field structure only).
+#
+# Names and descriptions live in the translations (strings.json →
+# "services"); this file exists so Core's service-description loader
+# finds a services.yaml for the domain — without it, every restart's
+# first service-description request logs a misleading
+# "Failed to load services.yaml" ERROR (the has_services=False branch
+# in helpers/service.py).
+
+set_display_order:
+  fields:
+    entry_id:
+      required: true
+      example: "01M9SY9DSSNVYT9JK9NPNKS3AB"
+      selector:
+        text:
+    subentry_ids:
+      required: true
+      example:
+        - "subentry-id-1"
+        - "subentry-id-2"
+      selector:
+        object:
+
+test_alert_rule:
+  fields:
+    entry_id:
+      required: true
+      example: "01M9SY9DSSNVYT9JK9NPNKS3AB"
+      selector:
+        text:
+    rule_id:
+      required: true
+      example: "3405773272db4998a86e0e6d3ee7b60d"
+      selector:
+        text:

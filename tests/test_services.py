@@ -1,12 +1,14 @@
-"""set_display_order service against the real config-entries machinery (M4).
+"""set_display_order + test_alert_rule services and the services.yaml contract.
 
 Docs/02 §8: the arrange-mode order persists in entry options and is written
 EXCLUSIVELY through this service — the card never writes backend state.
+Docs/03 §3.2: test_alert_rule fires one real ServiceRegistry call.
 """
 
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 
 from native_base import NativeCase
 
@@ -158,6 +160,58 @@ class TestAlertRuleServiceTests(NativeCase):
         await self.call_rule("alert-1")  # bypassed → fires again
         self.assertEqual(2, len(self.calls))
         self.assertEqual({"message": "down"}, self.calls[0])
+
+
+class TestServicesYamlContract(unittest.TestCase):
+    """services.yaml must describe exactly the registered services.
+
+    Without the file, Core logs a misleading "Failed to load services.yaml"
+    ERROR on every restart's first service-description request (the
+    has_services=False branch in helpers/service.py) — v0.5.1 fix.
+    """
+
+    def test_services_yaml_covers_registered_services(self):
+        import yaml
+
+        path = (
+            Path(__file__).resolve().parents[1]
+            / "custom_components"
+            / "uninus_device_monitor_center"
+            / "services.yaml"
+        )
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        self.assertEqual({"set_display_order", "test_alert_rule"}, set(data))
+        for name, spec in data.items():
+            fields = (spec or {}).get("fields") or {}
+            self.assertTrue(fields, f"{name} must describe its fields")
+
+    def test_services_yaml_fields_match_schemas(self):
+        import yaml
+
+        from custom_components.uninus_device_monitor_center.services import (
+            SERVICE_SCHEMA,
+            TEST_ALERT_SCHEMA,
+        )
+
+        path = (
+            Path(__file__).resolve().parents[1]
+            / "custom_components"
+            / "uninus_device_monitor_center"
+            / "services.yaml"
+        )
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+
+        def schema_fields(schema):
+            return {str(key) for key in schema.schema}
+
+        self.assertEqual(
+            schema_fields(SERVICE_SCHEMA),
+            set(data["set_display_order"]["fields"]),
+        )
+        self.assertEqual(
+            schema_fields(TEST_ALERT_SCHEMA),
+            set(data["test_alert_rule"]["fields"]),
+        )
 
 
 if __name__ == "__main__":
