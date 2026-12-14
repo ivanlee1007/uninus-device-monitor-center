@@ -129,6 +129,18 @@
     check("T4 name value persisted", el._deviceForm && el._deviceForm.name === "my device",
       "name=" + (el._deviceForm && el._deviceForm.name));
 
+    // T5 — a background snapshot refresh must NOT rebuild the overlay while it
+    // is open: innerHTML would destroy an open <select> dropdown (it auto-closes)
+    // and any in-progress typing. The DOM node identity must survive a fetch.
+    sr = el.shadowRoot;
+    const devSelBefore = sr.querySelector('[data-setfield="device_id"]');
+    await el._fetch(); // background refresh; the mock callWS resolves immediately
+    await sleep(30);
+    sr = el.shadowRoot;
+    const devSelAfter = sr.querySelector('[data-setfield="device_id"]');
+    check("T5 overlay not rebuilt by background fetch", !!(devSelBefore && devSelBefore === devSelAfter),
+      devSelBefore === devSelAfter ? "same node" : "rebuilt (open dropdown would close)");
+
     publish({ passed: results.filter((r) => r.pass).length, total: results.length, results });
   })().catch(fail);
 })();

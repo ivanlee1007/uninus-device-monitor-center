@@ -7,7 +7,7 @@ SUBENTRY_TYPE_DEVICE = "device"
 
 # Version contract: manifest.json version == pyproject version == CARD_VERSION
 # == the card JS ``CARD_VERSION`` constant (tests/test_version_contract.py).
-CARD_VERSION = "0.8.3"
+CARD_VERSION = "0.8.4"
 
 DEFAULT_CENTER_NAME = "UNiNUS Device Monitoring Center"
 DEFAULT_DEVICE_TITLE_FALLBACK = "Device"

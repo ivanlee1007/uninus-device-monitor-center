@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.3";
+const CARD_VERSION = "0.8.4";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -781,7 +781,12 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     const message = { type: SNAPSHOT_COMMAND };
     if (this._config && this._config.entry_id) message.entry_id = this._config.entry_id;
     this._fetching = true;
-    this._render();
+    // While the settings overlay is open, a background refresh must NOT rebuild
+    // the DOM: innerHTML would destroy the overlay's interactive state — an open
+    // <select> dropdown, the current focus, or in-progress typing. The snapshot
+    // still updates below; the next user-driven render (tab switch, save, close)
+    // shows fresh data. (docs/02 §9 — the overlay is a modal editing surface.)
+    if (!this._settingsOpen) this._render();
     try {
       const snapshot = await this._hass.callWS(message);
       if (epoch !== this._epoch) return; // a newer request superseded this one
@@ -794,7 +799,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     } finally {
       if (epoch === this._epoch) {
         this._fetching = false;
-        this._render();
+        if (!this._settingsOpen) this._render();
       }
     }
   }
