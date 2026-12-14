@@ -7,7 +7,6 @@ timestamps, or availability for entities it may not read (docs/03 §3.4).
 
 from __future__ import annotations
 
-import inspect
 import json
 import logging
 import unittest
@@ -77,8 +76,12 @@ class SnapshotWsTests(NativeCase):
         ]
         # Cross-version signature: 2026.12 adds a required `remote` positional
         # parameter (refresh_token became optional); 2025.12 takes the five
-        # arguments above. Probe instead of branching on HA version.
-        if "remote" in inspect.signature(ActiveConnection.__init__).parameters:
+        # arguments above. Probe via the code object — inspect.signature()
+        # evaluates annotations on Python 3.14+ (PEP 749), and HA types
+        # WebSocketAdapter under TYPE_CHECKING only.
+        init_code = ActiveConnection.__init__.__code
+        required_positional = init_code.co_argcount - len(init_code.co_defaults)
+        if required_positional >= 7:  # self + 6 required (2026.12 layout)
             args.append("127.0.0.1")
         connection = ActiveConnection(*args)
         return connection, output
