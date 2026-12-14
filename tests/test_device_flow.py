@@ -138,7 +138,11 @@ class DeviceSubentryFlowTests(NativeCase):
         done = await flow.async_step_labels({"label_action": ACTION_DONE})
         await self.hass.config_entries.subentries.async_finish_flow(flow, done)
         sub = self.device_subentries()[0]
-        self.assertEqual("Device", sub.title)
+        # Version-neutral: the registry may auto-name devices after the entry
+        # (2026.12+) or leave them unnamed (2025.12); the fallback chain must
+        # resolve through the device name when the display name is blank.
+        expected = self.dev_a.name_by_user or self.dev_a.name or "Device"
+        self.assertEqual(expected, sub.title)
 
     async def test_title_uses_display_name(self):
         flow, _ = await self.start_add_flow(
