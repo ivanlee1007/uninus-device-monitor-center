@@ -78,8 +78,9 @@ class SnapshotWsTests(NativeCase):
         # parameter (refresh_token became optional); 2025.12 takes the five
         # arguments above. Probe via the code object — inspect.signature()
         # evaluates annotations on Python 3.14+ (PEP 749), and HA types
-        # WebSocketAdapter under TYPE_CHECKING only.
-        init_code = ActiveConnection.__init__.__code
+        # WebSocketAdapter under TYPE_CHECKING only. getattr() avoids the
+        # class-body name mangling that `.__code` would suffer here.
+        init_code = getattr(ActiveConnection.__init__, "__code")
         required_positional = init_code.co_argcount - len(init_code.co_defaults)
         if required_positional >= 7:  # self + 6 required (2026.12 layout)
             args.append("127.0.0.1")
