@@ -1,0 +1,97 @@
+"""set_display_order service against the real config-entries machinery (M4).
+
+Docs/02 §8: the arrange-mode order persists in entry options and is written
+EXCLUSIVELY through this service — the card never writes backend state.
+"""
+
+from __future__ import annotations
+
+import unittest
+
+from native_base import NativeCase
+
+from custom_components.uninus_device_monitor_center.const import (
+    CONF_DISPLAY_ORDER,
+    DOMAIN,
+    SERVICE_SET_DISPLAY_ORDER,
+)
+from custom_components.uninus_device_monitor_center.runtime import CenterRuntime
+from custom_components.uninus_device_monitor_center.services import (
+    async_register_services,
+    ordered_subentry_ids,
+)
+
+
+class SetDisplayOrderServiceTests(NativeCase):
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        async_register_services(self.hass)
+        self.entry = self.make_entry()
+        self.subentry_ids: list[str] = []
+        for index in range(3):
+            dev = self.make_device(self.entry, f"dev-{index}")
+            ent = self.make_entity(dev, f"e{index}")
+            subentry = self.add_subentry(self.entry, self.payload(dev.id, ent.entity_id))
+            self.subentry_ids.append(subentry.subentry_id)
+
+    async def call(self, ids, entry_id=None):
+        await self.hass.services.async_call(
+            DOMAIN,
+            SERVICE_SET_DISPLAY_ORDER,
+            {"entry_id": entry_id or self.entry.entry_id, "subentry_ids": list(ids)},
+            blocking=True,
+        )
+
+    async def test_service_persists_order_into_options(self):
+        ids = self.subentry_ids
+        await self.call([ids[2], ids[0], ids[1]])
+        self.assertEqual(
+            [ids[2], ids[0], ids[1]], self.entry.options[CONF_DISPLAY_ORDER]
+        )
+
+    async def test_unknown_and_duplicate_ids_filtered_missing_appended(self):
+        ids = self.subentry_ids
+        await self.call([ids[2], "ghost", ids[2]])
+        # requested known ids lead (deduplicated); the rest keep stored order
+        self.assertEqual(
+            [ids[2], ids[0], ids[1]], self.entry.options[CONF_DISPLAY_ORDER]
+        )
+
+    async def test_empty_list_persists_empty(self):
+        await self.call([])
+        self.assertEqual([], self.entry.options[CONF_DISPLAY_ORDER])
+
+    async def test_unknown_entry_is_a_logged_noop(self):
+        await self.call(self.subentry_ids, entry_id="no-such-entry")
+        self.assertNotIn(CONF_DISPLAY_ORDER, self.entry.options)
+
+    async def test_other_options_keys_survive(self):
+        # The service MERGES into entry options — keys written by other
+        # surfaces (e.g. the M3 rules tab) must never be dropped.
+        entry = self.make_entry(
+            "Merge", options={"severity_rules": [], "audit_retention_days": 30}
+        )
+        ids = []
+        for index in range(2):
+            dev = self.make_device(entry, f"merge-dev-{index}")
+            ent = self.make_entity(dev, f"merge-e{index}")
+            subentry = self.add_subentry(entry, self.payload(dev.id, ent.entity_id))
+            ids.append(subentry.subentry_id)
+        await self.call([ids[1], ids[0]], entry_id=entry.entry_id)
+        self.assertEqual(30, entry.options["audit_retention_days"])
+        self.assertEqual([ids[1], ids[0]], entry.options[CONF_DISPLAY_ORDER])
+
+    async def test_runtime_caches_order_after_options_update(self):
+        ids = self.subentry_ids
+        await self.call([ids[1], ids[2], ids[0]])
+        runtime = CenterRuntime(self.hass, self.entry)  # rebuild reads options
+        self.assertEqual([ids[1], ids[2], ids[0]], runtime.display_order)
+
+    def test_ordered_helper_pure_semantics(self):
+        ids = self.subentry_ids
+        ordered = ordered_subentry_ids(self.entry, [ids[1], ids[1], "x"])
+        self.assertEqual([ids[1], ids[0], ids[2]], ordered)
+
+
+if __name__ == "__main__":
+    unittest.main()

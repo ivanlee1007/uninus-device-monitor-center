@@ -87,6 +87,8 @@ def async_register_snapshot_websocket(hass: Any) -> None:
                     # Each center carries its own ordered rules from its
                     # entry options (absent key → empty list, M3 semantics).
                     getattr(runtime, "severity_rules", []),
+                    # Arrange-mode order (M4); absent key → stable default.
+                    getattr(runtime, "display_order", []),
                 )
             )
         snapshot = build_snapshot(

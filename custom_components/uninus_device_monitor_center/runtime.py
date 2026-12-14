@@ -9,7 +9,11 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_SEVERITY_RULES, SUBENTRY_TYPE_DEVICE
+from .const import (
+    CONF_DISPLAY_ORDER,
+    CONF_SEVERITY_RULES,
+    SUBENTRY_TYPE_DEVICE,
+)
 from .records import DeviceRecord, RecordError
 from .severity_rules import validate_severity_rules
 
@@ -34,6 +38,7 @@ class CenterRuntime:
         self.devices: dict[str, DeviceRecord] = {}
         self.invalid_records: list[dict[str, str]] = []
         self.severity_rules: list[dict[str, Any]] = []
+        self.display_order: list[str] = []
         self._listeners: list[StateUpdateCallback] = []
         self.rebuild()
 
@@ -77,6 +82,17 @@ class CenterRuntime:
                 err.reason,
             )
             self.severity_rules = []
+        # Arrange-mode order (M4): deduplicated clean ids, order preserved;
+        # a malformed value degrades to "no explicit order" (stable default).
+        raw_order = self.entry.options.get(CONF_DISPLAY_ORDER)
+        order: list[str] = []
+        if isinstance(raw_order, list):
+            seen: set[str] = set()
+            for item in raw_order:
+                if isinstance(item, str) and item and item not in seen:
+                    seen.add(item)
+                    order.append(item)
+        self.display_order = order
         for listener in list(self._listeners):
             listener()
 

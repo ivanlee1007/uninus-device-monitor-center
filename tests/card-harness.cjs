@@ -84,12 +84,13 @@ class FakeShadowRoot {
     this._innerHTML = value;
     this.controls.forEach((control) => { control.isConnected = false; });
     this.controls = [];
-    // Device sub-card buttons (the drawer opens from these).
-    for (const match of value.matchAll(/<button\b[^>]*class="device-card[^"]*"[^>]*>/g)) {
+    // Device sub-card buttons and wall tiles (drawer opens from these);
+    // className keeps the FULL class token list (arrange/offline states).
+    for (const match of value.matchAll(/<button\b[^>]*class="(device-card[^"]*|tile[^"]*)"[^>]*>/g)) {
       const attrs = match[0];
       const control = new FakeControl({
         tagName: "BUTTON",
-        className: "device-card",
+        className: match[1],
         dataset: {
           subentryId: decode(attrs.match(/data-subentry-id="([^"]*)"/)?.[1]),
           deviceId: decode(attrs.match(/data-device-id="([^"]*)"/)?.[1]),
@@ -97,11 +98,12 @@ class FakeShadowRoot {
       });
       this.controls.push(control);
     }
-    // The shell wrapper carries data-mode / data-width.
-    for (const match of value.matchAll(/<div\b[^>]*class="shell"[^>]*>/g)) {
+    // The shell wrapper carries data-mode / data-width (plus the M4
+    // arrange class — captured via the full token list).
+    for (const match of value.matchAll(/<div\b[^>]*class="(shell[^"]*)"[^>]*>/g)) {
       const attrs = match[0];
       const control = new FakeControl({
-        className: "shell",
+        className: match[1],
         dataset: { mode: decode(attrs.match(/data-mode="([^"]*)"/)?.[1]) },
       });
       this.controls.push(control);
@@ -122,17 +124,32 @@ class FakeShadowRoot {
     return this._innerHTML;
   }
   querySelectorAll(selector) {
-    if (selector === ".device-card") {
-      return this.controls.filter((control) => control.className === "device-card");
+    // Comma-separated selector lists, class-token and #id matching, and
+    // connected-only results (stale controls from older renders drop out —
+    // mirroring real DOM semantics after innerHTML replacement).
+    const parts = String(selector)
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const out = [];
+    for (const control of this.controls) {
+      if (!control.isConnected) continue;
+      for (const part of parts) {
+        if (part.startsWith("#")) {
+          if (control.id === part.slice(1)) {
+            out.push(control);
+            break;
+          }
+        } else if (part.startsWith(".")) {
+          const classes = String(control.className || "").split(/\s+/);
+          if (classes.includes(part.slice(1))) {
+            out.push(control);
+            break;
+          }
+        }
+      }
     }
-    if (selector === ".shell") {
-      return this.controls.filter((control) => control.className === "shell");
-    }
-    if (selector.startsWith("#")) {
-      const id = selector.slice(1);
-      return this.controls.filter((control) => control.id === id);
-    }
-    return [];
+    return out;
   }
   querySelector(selector) {
     return this.querySelectorAll(selector)[0] || null;
@@ -140,6 +157,27 @@ class FakeShadowRoot {
 }
 
 class FakeHTMLElement {
+  constructor() {
+    this.listeners = new Map();
+  }
+  addEventListener(type, listener) {
+    const list = this.listeners.get(type) || [];
+    list.push(listener);
+    this.listeners.set(type, list);
+  }
+  removeEventListener(type, listener) {
+    this.listeners.set(
+      type,
+      (this.listeners.get(type) || []).filter((item) => item !== listener)
+    );
+  }
+  dispatchEvent(event) {
+    const list = this.listeners.get(event && event.type) || [];
+    for (const listener of list) {
+      listener({ target: this, currentTarget: this, ...event });
+    }
+    return true;
+  }
   attachShadow(options) {
     assert.deepEqual(options, { mode: "open" });
     this.shadowRoot = new FakeShadowRoot();
@@ -153,6 +191,14 @@ function installHarness() {
   const storage = new Map();
   const assigned = [];
   global.HTMLElement = FakeHTMLElement;
+  global.CustomEvent = class CustomEvent {
+    constructor(type, options = {}) {
+      this.type = type;
+      this.bubbles = !!options.bubbles;
+      this.composed = !!options.composed;
+      this.detail = options.detail;
+    }
+  };
   global.document = {
     activeElement: null,
     createElement(tag) {

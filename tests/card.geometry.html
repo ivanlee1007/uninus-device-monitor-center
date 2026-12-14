@@ -71,7 +71,7 @@
         };
         const card = document.createElement("uninus-device-monitor-center-card");
         mount.appendChild(card);
-        card.setConfig({});
+        card.setConfig({ display_mode: params.get("mode") || "grid" });
         let wsCalls = 0;
         card.hass = {
           callWS: () => { wsCalls += 1; return Promise.resolve(snapshot); },
@@ -80,8 +80,11 @@
         const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         await wait(700); // debounce + fetch + render (virtual time fast-forwards)
         const grid = card.shadowRoot.querySelector("#device-grid");
-        if (!grid) throw new Error("grid did not render");
-        grid.querySelector(".device-card").click(); // open the drawer
+        if (!grid) throw new Error("device grid did not render");
+        // Grid cards or wall tiles — both open the drawer.
+        const firstItem =
+          grid.querySelector(".device-card") || grid.querySelector(".tile");
+        if (firstItem) firstItem.click();
         await wait(50);
         const drawer = card.shadowRoot.querySelector("#drawer");
         const shell = card.shadowRoot.querySelector(".shell");
@@ -93,6 +96,7 @@
           viewport: { width: window.innerWidth, height: window.innerHeight },
           documentClientWidth: document.documentElement.clientWidth,
           deviceCards: grid.querySelectorAll(".device-card").length,
+          deviceTiles: grid.querySelectorAll(".tile").length,
           shellMode: shell ? shell.dataset.mode : null,
           wsCalls,
           overflow: {

@@ -28,7 +28,7 @@ CARD_RESOURCE_PATH = f"/{DOMAIN}/uninus-device-monitor-center-card.js"
 
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
-    """Serve the bundled card and register the snapshot WebSocket feed."""
+    """Serve the bundled card, register the snapshot feed and services."""
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(
@@ -38,8 +38,10 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
             )
         ]
     )
+    from .services import async_register_services
     from .snapshot_ws import async_register_snapshot_websocket
 
+    async_register_services(hass)
     async_register_snapshot_websocket(hass)
     return True
 

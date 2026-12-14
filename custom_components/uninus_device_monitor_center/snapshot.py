@@ -32,13 +32,16 @@ EntityMetaProvider = Callable[[str], Mapping[str, Any] | None]
 CanRead = Callable[[str], bool]
 
 # One center = (entry_id, title, device records, quarantined invalid records,
-# ordered global severity rules from the entry options).
+# ordered global severity rules from the entry options, ordered display-order
+# subentry ids from the entry options). Both option lists are "contain the
+# key" semantics: absent → empty (defaults), docs/03 §2.1.
 CenterInput = tuple[
     str,
     str,
     Sequence[DeviceRecord],
     Sequence[Mapping[str, str]],
     Sequence[Mapping[str, Any]],
+    Sequence[str],
 ]
 
 UNAVAILABLE_STATES = frozenset({"unavailable"})
@@ -107,6 +110,7 @@ def project_entity(
         "mode": mode,
         "attribute": attribute,
         "value": None,
+        "unit": None,
         "available": False,
         "last_changed": None,
         "severity": None,
@@ -116,6 +120,9 @@ def project_entity(
         slot["severity"] = evaluate_entity(state=None)
         return slot
     slot["available"] = state.state not in UNAVAILABLE_STATES
+    attributes = getattr(state, "attributes", None)
+    unit = attributes.get("unit_of_measurement") if isinstance(attributes, Mapping) else None
+    slot["unit"] = text_or_none(unit) if isinstance(unit, str) else None
     if mode == "state":
         slot["value"] = scalarize(state.state)
     elif mode == "attribute" and attribute:
@@ -239,9 +246,25 @@ def build_snapshot(
         "invalid": 0,
         "severity": {level: 0 for level in SEVERITY_LEVELS},
     }
-    for cid, title, devices, invalid, rules in sorted(centers, key=lambda item: item[0]):
+    for cid, title, devices, invalid, rules, display_order in sorted(
+        centers, key=lambda item: item[0]
+    ):
         if entry_id is not None and cid != entry_id:
             continue
+        # Arrange-mode order (docs/02 §8): listed subentry ids first in the
+        # given order; ids absent from the order keep their stable relative
+        # position after them; unknown order entries are ignored. The sort is
+        # stable, so unlisted devices never reorder among themselves.
+        records = list(devices)
+        if display_order:
+            rank = {
+                subentry_id: index
+                for index, subentry_id in enumerate(display_order)
+                if isinstance(subentry_id, str)
+            }
+            records.sort(
+                key=lambda record: rank.get(record.subentry_id, len(rank))
+            )
         projected_devices = [
             project_device(
                 record,
@@ -251,7 +274,7 @@ def build_snapshot(
                 entity_meta_provider,
                 rules,
             )
-            for record in devices
+            for record in records
             if allowed_device_ids is None or record.device_id in allowed_device_ids
         ]
         counts = count_devices(projected_devices)

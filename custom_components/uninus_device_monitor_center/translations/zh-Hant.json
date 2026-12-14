@@ -159,5 +159,21 @@
       "invalid_severity": "嚴重等級無效。",
       "unexpected_key": "提交了未預期的資料。"
     }
+  },
+  "services": {
+    "set_display_order": {
+      "name": "設定排列順序",
+      "description": "持久化一個監控中心的排列模式順序。未知 id 會被忽略;未列出的裝置維持原順序接在後方。",
+      "fields": {
+        "entry_id": {
+          "name": "監控中心",
+          "description": "要更新排列順序的 config entry。"
+        },
+        "subentry_ids": {
+          "name": "裝置 subentry id",
+          "description": "裝置 subentry id 的有序清單;卡片排列模式會送完整全域順序。"
+        }
+      }
+    }
   }
 }

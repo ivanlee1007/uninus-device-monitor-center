@@ -1,12 +1,45 @@
-const CARD_VERSION = "0.3.0";
+const CARD_VERSION = "0.4.0";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
-// "tiles" (heat-tile wall) lands in M4; until then it falls back to grid.
-// Unknown display_mode values also fall back to the default (docs/03 §4).
+const DISPLAY_MODE_WALL = "wall";
+// Known display modes; anything else falls back to the default (docs/03 §4).
+const KNOWN_DISPLAY_MODES = [DISPLAY_MODE_GRID, DISPLAY_MODE_WALL];
 const DEFAULT_DISPLAY_MODE = DISPLAY_MODE_GRID;
 const SETTINGS_PATH = "/config/integrations";
 const FETCH_DEBOUNCE_MS = 250;
 const NARROW_WIDTH = 560;
+// M4 arrange mode: the order persists through the integration service
+// (docs/02 §8) — the card never writes backend state directly. Display mode
+// lives in card config and is persisted by the Lovelace-native Save.
+const SERVICE_DOMAIN = "uninus_device_monitor_center";
+const SERVICE_SET_DISPLAY_ORDER = "set_display_order";
+
+// M4 toolbar/tile copy (zh-Hant primary; the rest of the card copy stays
+// zh-Hant until the M7 i18n pass).
+const UI_TEXT = {
+  zh: {
+    grid: "卡片網格",
+    wall: "熱力磚牆",
+    toGrid: "切換為卡片網格",
+    toWall: "切換為熱力磚牆",
+    arrange: "排列模式",
+    arrangeDone: "完成排列",
+    devices: "裝置",
+    labels: "子標籤",
+    handle: "⠿",
+  },
+  en: {
+    grid: "Card grid",
+    wall: "Heat wall",
+    toGrid: "Switch to card grid",
+    toWall: "Switch to heat wall",
+    arrange: "Arrange mode",
+    arrangeDone: "Done arranging",
+    devices: "devices",
+    labels: "labels",
+    handle: "⠿",
+  },
+};
 
 // M3 severity model (docs/02 §6). Level names are i18n'd here; the rest of
 // the card copy stays zh-Hant until the M7 i18n pass. Colors in the payload
@@ -69,7 +102,13 @@ function slotDisplay(slot) {
       ? { text: "—", cls: "missing" }
       : { text: "未知", cls: "unknown" };
   }
-  return { text: String(slot.value), cls: "value" };
+  // Units belong to the entity state (docs/02 §3/§4: 值 + 單位); attribute
+  // values and name-only slots never carry one.
+  const withUnit =
+    slot.mode === "state" && typeof slot.unit === "string" && slot.unit
+      ? ` ${slot.unit}`
+      : "";
+  return { text: String(slot.value) + withUnit, cls: "value" };
 }
 
 const STYLES = `
@@ -107,6 +146,36 @@ const STYLES = `
   font-size: .72em; white-space: nowrap; color: var(--secondary-text-color, #555); }
 .kpi-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
 .chip .dot, .kv .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+/* M4: heat-tile wall (docs/02 §4) — theme variables only, no fixed dark. */
+.wall { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+.shell[data-width="narrow"] .wall { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.tile { position: relative; display: flex; flex-direction: column; gap: 4px; text-align: left;
+  padding: 10px 10px 10px 16px; border: 1px solid var(--divider-color, rgba(0,0,0,.12));
+  border-radius: 10px; cursor: pointer; min-width: 0;
+  background: var(--secondary-background-color, rgba(0,0,0,.02));
+  color: var(--primary-text-color, #1c1c1e); font: inherit; }
+.tile:hover { border-color: var(--primary-color, #03a9f4); }
+.tile-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+  border-radius: 10px 0 0 10px; }
+.tile-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tile-name { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.tile-value { font-size: 1.35em; font-weight: 600; overflow-wrap: anywhere; }
+.tile-meta { font-size: .78em; color: var(--secondary-text-color, #616161); overflow-wrap: anywhere; }
+/* offline tiles: diagonal hatch, legible in light AND dark themes */
+.tile-offline { background-image: repeating-linear-gradient(45deg,
+  color-mix(in srgb, var(--sev-offline, #78909c) 14%, transparent) 0 8px,
+  transparent 8px 16px); }
+/* M4 arrange mode (docs/02 §8): dashed items + drag handle; the drawer is
+   suppressed while arranging (docs/02 §5). */
+.arrange .device-card, .arrange .tile { border-style: dashed; cursor: grab; }
+.arrange .device-card:active, .arrange .tile:active { cursor: grabbing; }
+.drag-handle { display: none; color: var(--secondary-text-color, #616161); }
+.arrange .drag-handle { display: inline; }
+.dragging { opacity: .45; }
+.head-tools { display: flex; gap: 2px; align-items: flex-start; flex: 0 0 auto; }
+.icon-btn.active { background: var(--primary-color, #03a9f4);
+  color: var(--text-primary-color, #fff); border-color: transparent; }
+.count-line { font-size: .8em; color: var(--secondary-text-color, #616161); margin-top: 2px; }
 .card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dot { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; }
 .dot-ok { background: var(--success-color, #43a047); }
@@ -162,12 +231,18 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     this._centerId = null;
     this._drawerSubentryId = null;
     this._resizeObserver = null;
+    // M4 arrange mode: _order is the GLOBAL subentry-id order while dragging
+    // (filter shows a subset; drags reorder the global list, docs/02 §8).
+    this._arrange = false;
+    this._order = null;
+    this._dragId = null;
   }
 
   setConfig(config) {
     const raw = config && typeof config === "object" ? config : {};
-    const mode =
-      raw.display_mode === DISPLAY_MODE_GRID ? DISPLAY_MODE_GRID : DEFAULT_DISPLAY_MODE;
+    const mode = KNOWN_DISPLAY_MODES.includes(raw.display_mode)
+      ? raw.display_mode
+      : DEFAULT_DISPLAY_MODE;
     this._config = {
       title: typeof raw.title === "string" && raw.title.trim() ? raw.title.trim() : null,
       entry_id:
@@ -238,6 +313,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       if (epoch !== this._epoch) return; // a newer request superseded this one
       this._snapshot = snapshot && typeof snapshot === "object" ? snapshot : null;
       this._feedError = null;
+      this._syncOrderWithSnapshot(this._selectedCenter(this._centers()));
     } catch (err) {
       if (epoch !== this._epoch) return;
       this._feedError = String((err && (err.message || err)) || err);
@@ -338,6 +414,11 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       ? `<span class="sev-chip">${escapeHtml(sev.name)}</span>`
       : "";
     const valueStyle = sev.color ? ` style="color:${sev.color}"` : "";
+    const text = UI_TEXT[lang] || UI_TEXT.zh;
+    const dragAttrs = this._arrange ? ' draggable="true"' : "";
+    const handle = this._arrange
+      ? `<span class="drag-handle" aria-hidden="true">${text.handle}</span>`
+      : "";
     const labels = Array.isArray(device.labels) ? device.labels : [];
     const chips = labels
       .map((label) => {
@@ -359,10 +440,12 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     return (
       `<button type="button" class="device-card${available ? "" : " is-unavailable"}"` +
       edgeStyle +
+      dragAttrs +
       ` data-subentry-id="${escapeHtml(device.subentry_id)}"` +
       ` data-device-id="${escapeHtml(device.device_id)}"` +
       ` aria-label="${escapeHtml(name)}">` +
       '<span class="card-head">' +
+      handle +
       headDot +
       `<span class="card-name">${escapeHtml(name)}</span>` +
       sevChip +
@@ -372,6 +455,48 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
         : "") +
       `<span class="card-value ${rep.cls}"${valueStyle}>${escapeHtml(rep.text)}</span>` +
       (chips ? `<span class="chips">${chips}</span>` : "") +
+      "</button>"
+    );
+  }
+
+  // M4 heat-tile wall (docs/02 §4): left 4px level bar + name + state dot,
+  // rep value (level color) + unit, meta row (rep entity + N labels). No
+  // label chips here by design — the drawer carries the full list. Offline
+  // tiles get the diagonal hatch (CSS .tile-offline).
+  _tileHtml(device) {
+    const lang = this._lang();
+    const text = UI_TEXT[lang] || UI_TEXT.zh;
+    const sev = severityView(device.severity, lang);
+    const rep = device.rep && typeof device.rep === "object" ? device.rep : null;
+    const display = slotDisplay(rep);
+    const available = Boolean(rep && rep.available);
+    const offline = sev.level === "offline";
+    const labels = Array.isArray(device.labels) ? device.labels : [];
+    const name = device.name || device.device_id || "Device";
+    const dragAttrs = this._arrange ? ' draggable="true"' : "";
+    const handle = this._arrange
+      ? `<span class="drag-handle" aria-hidden="true">${text.handle}</span>`
+      : "";
+    // Every color below is hex-gated (safeColor inside severityView) or a
+    // literal constant — the CSS injection gate applies here too.
+    const barStyle = sev.color ? ` style="background:${sev.color}"` : "";
+    const valueStyle = sev.color ? ` style="color:${sev.color}"` : "";
+    const dotColor = sev.color || (available ? "#43a047" : "#db4437");
+    const entityLabel = rep ? rep.entity_name || rep.entity_id || "—" : "—";
+    return (
+      `<button type="button" class="tile${offline ? " tile-offline" : ""}${available ? "" : " is-unavailable"}"` +
+      dragAttrs +
+      ` data-subentry-id="${escapeHtml(device.subentry_id)}"` +
+      ` data-device-id="${escapeHtml(device.device_id)}"` +
+      ` aria-label="${escapeHtml(name)}">` +
+      `<span class="tile-bar"${barStyle} aria-hidden="true"></span>` +
+      '<span class="tile-head">' +
+      handle +
+      `<span class="tile-name">${escapeHtml(name)}</span>` +
+      `<span class="dot" style="background:${dotColor}" aria-hidden="true"></span>` +
+      "</span>" +
+      `<span class="tile-value ${display.cls}"${valueStyle}>${escapeHtml(display.text)}</span>` +
+      `<span class="tile-meta">${escapeHtml(entityLabel)} · ${escapeHtml(labels.length)} ${escapeHtml(text.labels)}</span>` +
       "</button>"
     );
   }
@@ -476,18 +601,30 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     const mode = (this._config && this._config.display_mode) || DEFAULT_DISPLAY_MODE;
     const centers = this._centers();
     const center = this._selectedCenter(centers);
+    const allDevices = center && Array.isArray(center.devices) ? center.devices : [];
     const devices = this._visibleDevices(center);
+    const ordered = this._arrange ? this._orderedForArrange(devices) : devices;
+    const text = UI_TEXT[this._lang()] || UI_TEXT.zh;
 
     let content;
     if (this._feedError) content = this._stateHtml("error");
     else if (!this._snapshot) content = this._stateHtml("loading");
     else if (!centers.length) content = this._stateHtml("noCenters");
-    else if (center && !(center.devices || []).length) content = this._stateHtml("noDevices", center);
+    else if (center && !allDevices.length) content = this._stateHtml("noDevices", center);
     else if (!devices.length) content = this._stateHtml("noMatches");
     else {
+      const containerClass =
+        (mode === DISPLAY_MODE_WALL ? "wall" : "grid") +
+        (this._arrange ? " arrange" : "");
       content =
-        `<div class="grid" id="device-grid" role="list">` +
-        devices.map((device) => this._deviceCardHtml(device)).join("") +
+        `<div class="${containerClass}" id="device-grid" role="list">` +
+        ordered
+          .map((device) =>
+            mode === DISPLAY_MODE_WALL
+              ? this._tileHtml(device)
+              : this._deviceCardHtml(device)
+          )
+          .join("") +
         "</div>";
     }
 
@@ -509,14 +646,31 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
           "</select>"
         : "";
 
+    // M4 toolbar (docs/02 §1): display-mode toggle + arrange toggle beside
+    // the settings button; the count line shows 目前/總數 + current mode.
+    const modeLabel = mode === DISPLAY_MODE_WALL ? text.wall : text.grid;
+    const toggleLabel = mode === DISPLAY_MODE_WALL ? text.toGrid : text.toWall;
+    const arrangeLabel = this._arrange ? text.arrangeDone : text.arrange;
+    const countText = `${devices.length}/${allDevices.length} ${text.devices} · ${modeLabel}`;
+    const modeButton = centers.length
+      ? `<button type="button" class="icon-btn" id="toggle-mode" aria-label="${escapeHtml(toggleLabel)}" title="${escapeHtml(toggleLabel)}">${mode === DISPLAY_MODE_WALL ? "🃏" : "🔲"}</button>`
+      : "";
+    const arrangeButton = centers.length
+      ? `<button type="button" class="icon-btn${this._arrange ? " active" : ""}" id="toggle-arrange" aria-label="${escapeHtml(arrangeLabel)}" aria-pressed="${this._arrange ? "true" : "false"}" title="${escapeHtml(arrangeLabel)}">✥</button>`
+      : "";
+
     const html =
-      `<div class="shell" data-mode="${escapeHtml(mode)}">` +
+      `<div class="shell${this._arrange ? " arrange" : ""}" data-mode="${escapeHtml(mode)}">` +
       '<div class="head"><div class="head-text">' +
       `<h2 class="title">${escapeHtml(title)}</h2>` +
+      (center ? `<div class="count-line">${escapeHtml(countText)}</div>` : "") +
       (center ? this._kpiHtml(center) : "") +
       "</div>" +
+      '<div class="head-tools">' +
+      modeButton +
+      arrangeButton +
       '<button type="button" class="icon-btn" id="open-settings" aria-label="整合設定">⚙</button>' +
-      "</div>" +
+      "</div></div>" +
       (centers.length ? `<div class="filters"><input id="filter-input" type="search" placeholder="篩選裝置…" aria-label="篩選裝置">${centerSelect}</div>` : "") +
       content +
       this._drawerHtml(center, devices) +
@@ -528,12 +682,19 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
   }
 
   _wire(root) {
-    root.querySelectorAll(".device-card").forEach((button) => {
+    root.querySelectorAll(".device-card, .tile").forEach((button) => {
       button.addEventListener("click", () => {
+        if (this._arrange) return; // 排列模式下不觸發抽屜 (docs/02 §5)
         this._drawerSubentryId = button.dataset.subentryId;
         this._render();
       });
     });
+    const toggleMode = root.querySelector("#toggle-mode");
+    if (toggleMode) toggleMode.addEventListener("click", () => this._toggleMode());
+    const toggleArrange = root.querySelector("#toggle-arrange");
+    if (toggleArrange) toggleArrange.addEventListener("click", () => this._toggleArrange());
+    const container = root.querySelector("#device-grid");
+    if (container && this._arrange) this._bindArrangeDnd(container);
     const close = root.querySelector("#drawer-close");
     if (close) close.addEventListener("click", () => this._closeDrawer());
     const backdrop = root.querySelector("#drawer-backdrop");
@@ -588,6 +749,160 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     if (typeof window !== "undefined" && window.location && window.location.assign) {
       window.location.assign(SETTINGS_PATH);
     }
+  }
+
+  // -- M4: display mode + arrange mode (docs/02 §1/§8) ----------------------
+
+  _toggleMode() {
+    const current = (this._config && this._config.display_mode) || DEFAULT_DISPLAY_MODE;
+    const next = current === DISPLAY_MODE_WALL ? DISPLAY_MODE_GRID : DISPLAY_MODE_WALL;
+    this._config = { ...(this._config || {}), display_mode: next };
+    // Display mode lives in card config; the Lovelace-native Save persists
+    // it. The toggle is the fast session switch and also emits
+    // config-changed so any listening surface can pick the value up.
+    this.dispatchEvent(
+      new CustomEvent("config-changed", {
+        bubbles: true,
+        composed: true,
+        detail: { config: { ...this._config } },
+      })
+    );
+    this._render();
+  }
+
+  _toggleArrange() {
+    if (this._arrange) {
+      const order = Array.isArray(this._order) ? this._order.slice() : null;
+      this._arrange = false;
+      this._dragId = null;
+      this._drawerSubentryId = null;
+      this._order = null;
+      this._render();
+      if (order) void this._persistOrder(order);
+      return;
+    }
+    const center = this._selectedCenter(this._centers());
+    this._order = this._globalOrder(center);
+    this._drawerSubentryId = null;
+    this._arrange = true;
+    this._render();
+  }
+
+  _globalOrder(center) {
+    const devices = center && Array.isArray(center.devices) ? center.devices : [];
+    return devices
+      .map((device) => device && device.subentry_id)
+      .filter((id) => typeof id === "string" && id);
+  }
+
+  // Keep the local (global) order in sync with fresh snapshot data while
+  // arranging: known ids keep their relative position, new devices append,
+  // removed devices drop out. Outside arrange mode the backend order (the
+  // snapshot's own device order) rules and no local order is kept.
+  _syncOrderWithSnapshot(center) {
+    const ids = this._globalOrder(center);
+    if (!this._arrange) {
+      this._order = null;
+      return;
+    }
+    if (!Array.isArray(this._order)) {
+      this._order = ids;
+      return;
+    }
+    const kept = this._order.filter((id) => ids.includes(id));
+    const added = ids.filter((id) => !kept.includes(id));
+    this._order = kept.concat(added);
+  }
+
+  _orderedForArrange(devices) {
+    if (!Array.isArray(this._order)) return devices;
+    const rank = new Map(this._order.map((id, index) => [id, index]));
+    return devices.slice().sort((a, b) => {
+      const ra = rank.has(a.subentry_id) ? rank.get(a.subentry_id) : Number.MAX_SAFE_INTEGER;
+      const rb = rank.has(b.subentry_id) ? rank.get(b.subentry_id) : Number.MAX_SAFE_INTEGER;
+      return ra - rb;
+    });
+  }
+
+  async _persistOrder(order) {
+    const center = this._selectedCenter(this._centers());
+    if (
+      !center ||
+      !Array.isArray(order) ||
+      !this._hass ||
+      typeof this._hass.callService !== "function"
+    ) {
+      return;
+    }
+    try {
+      await this._hass.callService(SERVICE_DOMAIN, SERVICE_SET_DISPLAY_ORDER, {
+        entry_id: center.entry_id,
+        subentry_ids: order.slice(),
+      });
+    } catch (err) {
+      console.error(
+        "uninus-device-monitor-center: set_display_order failed",
+        err
+      );
+    }
+  }
+
+  // Native HTML5 drag & drop. The dragged node moves in the DOM directly
+  // (a full re-render mid-drag would destroy the drag image and cancel the
+  // gesture); _order mirrors every move so dragend can re-render canonically.
+  // Under a filter the visible subset drags, but _order stays the GLOBAL
+  // order (docs/02 §8: 群組篩選下拖曳 = 全域順序調整).
+  _bindArrangeDnd(container) {
+    container.addEventListener("dragstart", (event) => {
+      const item = event.target.closest("[data-subentry-id]");
+      if (!item || !this._arrange) return;
+      this._dragId = item.dataset.subentryId;
+      item.classList.add("dragging");
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "move";
+        try {
+          event.dataTransfer.setData("text/plain", this._dragId);
+        } catch (err) {
+          /* restricted dataTransfer in some harnesses: harmless */
+        }
+      }
+    });
+    container.addEventListener("dragover", (event) => {
+      if (!this._arrange || !this._dragId) return;
+      const target = event.target.closest("[data-subentry-id]");
+      if (!target || target.dataset.subentryId === this._dragId) return;
+      event.preventDefault();
+      const rect = target.getBoundingClientRect();
+      // Diagonal-midpoint heuristic: pointer past the target's centre drops
+      // after it, otherwise before (grid rows are horizontal-first).
+      const after =
+        (event.clientX - rect.left) / Math.max(rect.width, 1) +
+          (event.clientY - rect.top) / Math.max(rect.height, 1) >
+        1;
+      const dragged = container.querySelector(
+        `[data-subentry-id="${this._dragId}"]`
+      );
+      if (dragged) {
+        container.insertBefore(dragged, after ? target.nextSibling : target);
+      }
+      this._moveInOrder(this._dragId, target.dataset.subentryId, after);
+    });
+    container.addEventListener("drop", (event) => event.preventDefault());
+    container.addEventListener("dragend", () => {
+      if (!this._arrange) return;
+      this._dragId = null;
+      this._render();
+    });
+  }
+
+  _moveInOrder(dragId, targetId, after) {
+    if (!Array.isArray(this._order)) return;
+    if (!this._order.includes(dragId)) return; // defensive: dragged id must be known
+    const order = this._order.filter((id) => id !== dragId);
+    const index = order.indexOf(targetId);
+    if (index < 0) return;
+    order.splice(after ? index + 1 : index, 0, dragId);
+    this._order = order;
   }
 }
 

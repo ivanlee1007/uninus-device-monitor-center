@@ -7,7 +7,7 @@ SUBENTRY_TYPE_DEVICE = "device"
 
 # Version contract: manifest.json version == pyproject version == CARD_VERSION
 # == the card JS ``CARD_VERSION`` constant (tests/test_version_contract.py).
-CARD_VERSION = "0.3.0"
+CARD_VERSION = "0.4.0"
 
 DEFAULT_CENTER_NAME = "UNiNUS Device Monitoring Center"
 DEFAULT_DEVICE_TITLE_FALLBACK = "Device"
@@ -106,3 +106,12 @@ REASON_STATE_UNKNOWN = "state_unknown"
 REASON_NO_RULE = "no_rule"
 REASON_RULE_MATCHED = "rule_matched"
 REASON_LABEL_CUSTOM = "label_custom"
+
+# -- M4: arrange mode + display order persistence (docs/02 §8) ---------------
+
+# Entry options key: ordered list of device subentry ids (written exclusively
+# through the set_display_order service — the card never writes backend state).
+CONF_DISPLAY_ORDER = "display_order"
+SERVICE_SET_DISPLAY_ORDER = "set_display_order"
+CONF_SERVICE_ENTRY_ID = "entry_id"
+CONF_SERVICE_SUBENTRY_IDS = "subentry_ids"

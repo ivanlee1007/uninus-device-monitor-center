@@ -27,11 +27,12 @@ function findBrowser() {
   return candidates.find((candidate) => fs.existsSync(candidate)) || null;
 }
 
-function measure(browser, width, height) {
+function measure(browser, width, height, mode = "grid") {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "udmc-geometry-"));
   try {
     const baseHarnessUrl = pathToFileURL(path.resolve(__dirname, "card.geometry.html"));
     baseHarnessUrl.searchParams.set("cardWidth", String(width));
+    baseHarnessUrl.searchParams.set("mode", mode);
     const harnessUrl = baseHarnessUrl.href;
     const runAtWindowSize = (windowWidth, windowHeight) => {
       const run = spawnSync(browser, [
@@ -100,6 +101,20 @@ test("M2 grid geometry: 50 adversarial devices render without horizontal overflo
       measured.injection,
       { rawImg: false, rawScript: false, rawIframe: false, escapedImg: true, xssFlag: null },
       `${width}px: injection fixtures must render as escaped text`
+    );
+    // M4: wall mode — same no-overflow guarantee, tiles instead of cards.
+    const wall = measure(browser, width, height, "wall");
+    assert.equal(wall.deviceTiles, 50, `${width}px wall: all 50 tiles must render`);
+    assert.equal(wall.deviceCards, 0, `${width}px wall: no grid cards in wall mode`);
+    assert.equal(wall.shellMode, "wall", `${width}px wall: shell must render wall mode`);
+    assert.equal(wall.wsCalls, 1, `${width}px wall: exactly one snapshot fetch`);
+    for (const [surface, value] of Object.entries(wall.overflow)) {
+      if (value === null || surface === "drawer") continue;
+      assert.ok(value <= 0, `${width}px wall: horizontal overflow on ${surface}: ${value}px`);
+    }
+    assert.ok(
+      wall.overflow.drawer !== null && wall.overflow.drawerOverflow <= 0,
+      `${width}px wall: drawer must open without internal overflow`
     );
   }
 });

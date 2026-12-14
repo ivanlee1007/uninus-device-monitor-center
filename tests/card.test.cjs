@@ -57,13 +57,19 @@ function makeSnapshot(devices, entryId = "entry-1", title = "中心 A") {
 
 function makeHass(source) {
   const calls = [];
+  const serviceCalls = [];
   return {
     calls,
+    serviceCalls,
     callWS(message) {
       calls.push(message);
       if (typeof source === "function") return source(message, calls.length);
       if (source instanceof Error) return Promise.reject(source);
       return Promise.resolve(source);
+    },
+    callService(domain, service, data) {
+      serviceCalls.push({ domain, service, data });
+      return Promise.resolve();
     },
   };
 }
@@ -358,6 +364,119 @@ test("severity names follow the hass language", async () => {
   card2.hass = hassEn;
   await settle();
   assert.match(card2.shadowRoot.innerHTML, /sev-chip">Critical</);
+});
+
+// -- M4: heat-tile wall + arrange mode (docs/02 §1/§4/§8) --------------------
+
+test("wall mode renders tiles with severity bar, value color, meta and offline hatch", async () => {
+  const card = newCard({ display_mode: "wall" });
+  const device = makeDevice(1, { severity: severityFixture("offline", "#78909c") });
+  device.rep.severity = severityFixture("offline", "#78909c");
+  const hass = makeHass(makeSnapshot([device]));
+  hass.language = "zh-TW";
+  card.hass = hass;
+  await settle();
+  const html = card.shadowRoot.innerHTML;
+  assert.match(html, /data-mode="wall"/);
+  assert.match(html, /class="wall"/);
+  assert.match(html, /class="tile tile-offline/);
+  assert.match(html, /tile-bar" style="background:#78909c"/);
+  assert.match(html, /tile-meta">感測器 1 · 1 子標籤</);
+  assert.match(html, /1\/1 裝置 · 熱力磚牆/);
+  // wall mode carries no label chips by design (drawer carries the list)
+  assert.doesNotMatch(html, /class="chip /);
+});
+
+test("mode toggle switches grid⇄wall and emits config-changed", async () => {
+  const card = newCard({});
+  const hass = makeHass(makeSnapshot([makeDevice(1)]));
+  hass.language = "zh-TW";
+  card.hass = hass;
+  await settle();
+  assert.match(card.shadowRoot.innerHTML, /class="grid"/);
+  let lastDetail = null;
+  card.addEventListener("config-changed", (event) => {
+    lastDetail = event.detail;
+  });
+  card.shadowRoot.querySelector("#toggle-mode").click();
+  await settle();
+  assert.match(card.shadowRoot.innerHTML, /class="wall"/);
+  assert.equal(lastDetail && lastDetail.config.display_mode, "wall");
+  card.shadowRoot.querySelector("#toggle-mode").click();
+  await settle();
+  assert.match(card.shadowRoot.innerHTML, /class="grid"/);
+  assert.equal(lastDetail.config.display_mode, "grid");
+});
+
+test("arrange mode: handles + draggable, drawer suppressed, finish persists global order", async () => {
+  const card = newCard({});
+  const hass = makeHass(makeSnapshot([makeDevice(1), makeDevice(2)]));
+  hass.language = "zh-TW";
+  card.hass = hass;
+  await settle();
+  card.shadowRoot.querySelector("#toggle-arrange").click();
+  await settle();
+  let html = card.shadowRoot.innerHTML;
+  assert.match(html, /class="shell arrange"/);
+  assert.match(html, /class="grid arrange"/);
+  assert.match(html, /draggable="true"/);
+  assert.match(html, /drag-handle/);
+  assert.match(html, /完成排列/);
+  // clicking a device while arranging must NOT open the drawer (docs/02 §5)
+  card.shadowRoot.querySelector(".device-card").click();
+  await settle();
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /id="drawer"/);
+  // finishing persists the GLOBAL order through the integration service
+  card.shadowRoot.querySelector("#toggle-arrange").click();
+  await settle();
+  assert.equal(hass.serviceCalls.length, 1);
+  assert.equal(hass.serviceCalls[0].domain, "uninus_device_monitor_center");
+  assert.equal(hass.serviceCalls[0].service, "set_display_order");
+  assert.deepEqual(hass.serviceCalls[0].data, {
+    entry_id: "entry-1",
+    subentry_ids: ["sub-1", "sub-2"],
+  });
+  html = card.shadowRoot.innerHTML;
+  assert.doesNotMatch(html, /class="shell arrange"/);
+  assert.doesNotMatch(html, /draggable="true"/);
+});
+
+test("_moveInOrder keeps the global order under filtered drags", () => {
+  const card = newCard({});
+  card._arrange = true;
+  card._order = ["sub-1", "sub-2", "sub-3", "sub-4"];
+  card._moveInOrder("sub-4", "sub-1", false);
+  assert.deepEqual(card._order, ["sub-4", "sub-1", "sub-2", "sub-3"]);
+  card._moveInOrder("sub-4", "sub-2", true);
+  assert.deepEqual(card._order, ["sub-1", "sub-2", "sub-4", "sub-3"]);
+  card._moveInOrder("unknown", "sub-1", true);
+  assert.deepEqual(card._order, ["sub-1", "sub-2", "sub-4", "sub-3"]); // no-op guard
+});
+
+test("snapshot sync keeps arrange order: kept positions, new ids append, mode-off clears", () => {
+  const card = newCard({});
+  card._arrange = true;
+  card._order = ["sub-2", "sub-1"];
+  card._syncOrderWithSnapshot({
+    devices: [{ subentry_id: "sub-1" }, { subentry_id: "sub-3" }, { subentry_id: "sub-2" }],
+  });
+  assert.deepEqual(card._order, ["sub-2", "sub-1", "sub-3"]);
+  card._arrange = false;
+  card._syncOrderWithSnapshot({ devices: [{ subentry_id: "sub-1" }] });
+  assert.equal(card._order, null);
+});
+
+test("state values render with their unit; attribute-mode values never do", async () => {
+  const card = newCard({});
+  const snapshot = makeSnapshot([makeDevice(1)]);
+  snapshot.centers[0].devices[0].rep.unit = "%";
+  snapshot.centers[0].devices[0].labels[0].unit = "V"; // attribute mode → ignored
+  card.hass = makeHass(snapshot);
+  await settle();
+  const html = card.shadowRoot.innerHTML;
+  assert.match(html, /card-value value">on %</);
+  assert.doesNotMatch(html, /chip-value">88 V</);
+  assert.match(html, /chip-value">88</);
 });
 
 test("resize observer drives the narrow/wide width profile from card dimensions", () => {

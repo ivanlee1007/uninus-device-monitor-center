@@ -174,6 +174,21 @@ class TranslationContractTests(unittest.TestCase):
         self.assertEqual(keys["strings"], keys["en"])
         self.assertEqual(keys["strings"], keys["zh"])
 
+    def test_services_translated_and_mirrored(self):
+        for locale_name, locale in (
+            ("strings", self.strings),
+            ("en", self.en),
+            ("zh", self.zh),
+        ):
+            service = locale.get("services", {}).get("set_display_order", {})
+            self.assertTrue(service.get("name"), locale_name)
+            self.assertTrue(service.get("description"), locale_name)
+            fields = service.get("fields", {})
+            self.assertEqual({"entry_id", "subentry_ids"}, set(fields), locale_name)
+            for field, copy in fields.items():
+                self.assertTrue(copy.get("name"), f"{locale_name} {field}")
+                self.assertTrue(copy.get("description"), f"{locale_name} {field}")
+
     def test_abort_reason_translated(self):
         for locale in (self.en, self.zh):
             abort = locale["config_subentries"]["device"]["abort"]

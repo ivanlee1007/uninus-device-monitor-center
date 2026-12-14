@@ -159,5 +159,21 @@
       "invalid_severity": "The severity level is not valid.",
       "unexpected_key": "Unexpected data was submitted."
     }
+  },
+  "services": {
+    "set_display_order": {
+      "name": "Set display order",
+      "description": "Persist the arrange-mode order of one monitoring center. Unknown ids are ignored; devices missing from the list keep their order at the end.",
+      "fields": {
+        "entry_id": {
+          "name": "Monitoring center",
+          "description": "The config entry whose display order is updated."
+        },
+        "subentry_ids": {
+          "name": "Device subentry ids",
+          "description": "Ordered list of device subentry ids; the card's arrange mode sends the full global order."
+        }
+      }
+    }
   }
 }

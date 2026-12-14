@@ -93,7 +93,7 @@ class ProjectEntityTests(unittest.TestCase):
         slot = project_entity("sensor.a", "state", None, lambda eid: None, lambda eid: True)
         self.assertEqual(
             {"entity_id": "sensor.a", "entity_name": None, "mode": "state", "attribute": None,
-             "value": None, "available": False, "last_changed": None,
+             "value": None, "unit": None, "available": False, "last_changed": None,
              "severity": {"level": "offline", "color": "#78909c", "reason": "state_missing"}},
             slot,
         )
@@ -170,8 +170,8 @@ class BuildSnapshotTests(unittest.TestCase):
         )
         invalid = [{"subentry_id": "bad", "reason": "invalid_mode"}]
         return [
-            ("entry-b", "第二中心", [record], [], []),
-            ("entry-a", "第一中心", [make_record(subentry_id="sub-0")], invalid, []),
+            ("entry-b", "第二中心", [record], [], [], []),
+            ("entry-a", "第一中心", [make_record(subentry_id="sub-0")], invalid, [], []),
         ]
 
     def test_full_projection_and_totals(self):
@@ -244,10 +244,12 @@ class SeverityProjectionTests(unittest.TestCase):
             "color": color,
         }
 
-    def _build(self, record, rules=(), **provider_over):
+    def _build(self, record, rules=(), display_order=(), **provider_over):
         providers = {**self.providers, **provider_over}
         return build_snapshot(
-            [("entry-a", "A", [record], [], list(rules))], now=_AWARE, **providers
+            [("entry-a", "A", [record], [], list(rules), list(display_order))],
+            now=_AWARE,
+            **providers,
         )
 
     def test_domain_rule_first_hit_and_device_aggregation(self):
@@ -324,6 +326,62 @@ class SeverityProjectionTests(unittest.TestCase):
         self.assertEqual([], device["labels"])
         self.assertEqual("warning", device["rep"]["severity"]["level"])
         self.assertEqual(1, snapshot["totals"]["severity"]["warning"])
+
+
+class DisplayOrderTests(unittest.TestCase):
+    """M4: the entry-options display_order permutes device output (docs/02 §8)."""
+
+    def setUp(self):
+        self.state = SimpleNamespace(
+            state="on", attributes={"unit_of_measurement": "%"}, last_changed=_AWARE
+        )
+        self.providers = dict(
+            device_name_provider=lambda did: {
+                "name": "UM", "manufacturer": None, "model": None,
+            },
+            state_provider=lambda eid: self.state,
+            can_read=lambda eid: True,
+            entity_meta_provider=lambda eid: {
+                "name": eid, "domain": eid.split(".")[0], "device_class": None,
+            },
+        )
+
+    def _records(self):
+        return [
+            make_record(subentry_id="sub-a"),
+            make_record(subentry_id="sub-b"),
+            make_record(subentry_id="sub-c"),
+        ]
+
+    def _ids(self, order):
+        snapshot = build_snapshot(
+            [("entry-a", "A", self._records(), [], [], list(order))],
+            now=_AWARE,
+            **self.providers,
+        )
+        return [d["subentry_id"] for d in snapshot["centers"][0]["devices"]]
+
+    def test_listed_ids_lead_in_given_order_rest_append_stably(self):
+        self.assertEqual(["sub-c", "sub-a", "sub-b"], self._ids(["sub-c", "sub-a"]))
+
+    def test_unknown_and_duplicate_order_entries_are_tolerated(self):
+        self.assertEqual(["sub-a", "sub-b", "sub-c"], self._ids(["ghost", "sub-a", "sub-a"]))
+
+    def test_empty_order_keeps_stable_default(self):
+        self.assertEqual(["sub-a", "sub-b", "sub-c"], self._ids([]))
+
+    def test_unit_rides_readable_state_slots_as_bounded_text(self):
+        snapshot = build_snapshot(
+            [("entry-a", "A", self._records()[:1], [], [], [])],
+            now=_AWARE,
+            **self.providers,
+        )
+        rep = snapshot["centers"][0]["devices"][0]["rep"]
+        self.assertEqual("%", rep["unit"])
+        missing = project_entity(
+            "sensor.a", "state", None, lambda eid: None, lambda eid: True
+        )
+        self.assertIsNone(missing["unit"])
 
 
 if __name__ == "__main__":
