@@ -100,6 +100,53 @@ class RuntimeSensorTests(NativeCase):
             self.assertTrue(await async_unload_entry(self.hass, self.entry))
         self.assertNotIn(self.entry.entry_id, self.hass.data.get(DOMAIN, {}))
 
+    async def test_services_removed_only_with_last_entry(self):
+        """Zero-residue uninstall: the gate's last assertion, in-process."""
+        from custom_components.uninus_device_monitor_center.const import (
+            SERVICE_EXPORT_AUDIT,
+            SERVICE_SET_DISPLAY_ORDER,
+            SERVICE_TEST_ALERT_RULE,
+        )
+
+        services = (
+            SERVICE_SET_DISPLAY_ORDER,
+            SERVICE_TEST_ALERT_RULE,
+            SERVICE_EXPORT_AUDIT,
+        )
+        entry2 = self.make_entry("Second Center")
+        await self.setup_center()
+        with patch.object(
+            self.hass.config_entries, "async_forward_entry_setups", AsyncMock()
+        ), patch.object(
+            self.hass.config_entries,
+            "async_unload_platforms",
+            AsyncMock(return_value=True),
+        ):
+            self.assertTrue(await async_setup_entry(self.hass, entry2))
+        self.assertTrue(
+            all(self.hass.services.has_service(DOMAIN, name) for name in services)
+        )
+        with patch.object(
+            self.hass.config_entries,
+            "async_unload_platforms",
+            AsyncMock(return_value=True),
+        ):
+            self.assertTrue(await async_unload_entry(self.hass, self.entry))
+        # One entry remains — the shared services stay registered.
+        self.assertTrue(
+            all(self.hass.services.has_service(DOMAIN, name) for name in services)
+        )
+        with patch.object(
+            self.hass.config_entries,
+            "async_unload_platforms",
+            AsyncMock(return_value=True),
+        ):
+            self.assertTrue(await async_unload_entry(self.hass, entry2))
+        # Last entry gone — zero service residue.
+        self.assertFalse(
+            any(self.hass.services.has_service(DOMAIN, name) for name in services)
+        )
+
     # -- sensor projection ---------------------------------------------------
 
     async def test_sensor_projection_and_subscribe(self):
