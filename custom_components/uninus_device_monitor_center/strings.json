@@ -323,7 +323,7 @@
         },
         "labels": {
           "name": "Sub-labels",
-          "description": "List of {entity_id, mode, attribute, severity}; every entity must belong to the device."
+          "description": "List of label objects (entity_id, mode, attribute, severity); every entity must belong to the device."
         },
         "group_id": {
           "name": "Group",
@@ -361,7 +361,7 @@
         },
         "labels": {
           "name": "Sub-labels",
-          "description": "Full replacement list of {entity_id, mode, attribute, severity}."
+          "description": "Full replacement list of label objects (entity_id, mode, attribute, severity)."
         },
         "group_id": {
           "name": "Group",

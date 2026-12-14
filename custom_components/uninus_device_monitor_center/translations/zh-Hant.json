@@ -323,7 +323,7 @@
         },
         "labels": {
           "name": "子標籤",
-          "description": "{entity_id, mode, attribute, severity} 清單;每個 entity 必須屬於該裝置。"
+          "description": "標籤物件清單(entity_id, mode, attribute, severity);每個 entity 必須屬於該裝置。"
         },
         "group_id": {
           "name": "群組",
@@ -361,7 +361,7 @@
         },
         "labels": {
           "name": "子標籤",
-          "description": "{entity_id, mode, attribute, severity} 的完整取代清單。"
+          "description": "標籤物件(entity_id, mode, attribute, severity)的完整取代清單。"
         },
         "group_id": {
           "name": "群組",
