@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.8";
+const CARD_VERSION = "0.8.9";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -366,6 +366,33 @@ const SEVERITY_NAMES = {
   en: { normal: "Normal", info: "Info", warning: "Warning", critical: "Critical", offline: "Offline" },
 };
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+// Proposal E device glyphs: the proposal drew every device with a category
+// emoji (water drop / flask / sun / monitor / trap), so a domain->emoji map is
+// the faithful adaptation — the rep entity's domain picks the glyph and the
+// head drops the old availability dot (status stays on the top edge, level
+// chip, and rep-value colour, exactly as proposal E does).
+const DEVICE_DOMAIN_ICON = {
+  switch: "🔌",
+  sensor: "🌡️",
+  binary_sensor: "🔆",
+  climate: "❄️",
+  light: "💡",
+  fan: "🌀",
+  cover: "🪟",
+  camera: "📷",
+  water_heater: "🚿",
+  humidifier: "💧",
+  input_number: "🔢",
+  input_boolean: "🔘",
+  weather: "🌤️",
+  default: "📟",
+};
+function deviceIconGlyph(entityId) {
+  const eid = typeof entityId === "string" ? entityId : "";
+  const dot = eid.indexOf(".");
+  const domain = dot > 0 ? eid.slice(0, dot) : "";
+  return DEVICE_DOMAIN_ICON[domain] || DEVICE_DOMAIN_ICON.default;
+}
 
 // Only a validated hex literal ever reaches an inline style — the CSS
 // injection gate for every backend-provided color.
@@ -553,6 +580,7 @@ const STYLES = `
 /* Proposal E dev-card: head (name + group·entity capsule) + big rep value/unit
    + rep-entity line + label list rows (dot/name/value/mode tag) + footer. */
 .dev-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dev-icon { font-size: 1.35em; line-height: 1; flex: 0 0 auto; }
 .dev-headtext { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
 .dev-name { font-weight: 600; font-size: .98em; line-height: 1.2; overflow-wrap: anywhere; }
 .dev-group { font-size: .74em; color: var(--secondary-text-color, #616161); min-width: 0;
@@ -1022,9 +1050,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     const handle = this._arrange
       ? `<span class="drag-handle" aria-hidden="true">${text.handle}</span>`
       : "";
-    const headDot = sev.color
-      ? `<span class="dot" style="background:${sev.color}" aria-hidden="true"></span>`
-      : `<span class="dot ${available ? "dot-ok" : "dot-bad"}" aria-hidden="true"></span>`;
+    const devIcon = `<span class="dev-icon" aria-hidden="true">${deviceIconGlyph(device.rep && device.rep.entity_id)}</span>`;
     const sevChip = sev.level
       ? `<span class="sev-chip"${sev.color ? ` style="background:${sev.color};border-color:${sev.color};color:#fff"` : ""}>${escapeHtml(sev.name)}</span>`
       : "";
@@ -1104,7 +1130,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       ` aria-label="${escapeHtml(name)}">` +
       '<span class="dev-head">' +
       handle +
-      headDot +
+      devIcon +
       '<span class="dev-headtext">' +
       `<span class="dev-name">${escapeHtml(name)}</span>` +
       (groupLine ? `<span class="dev-group">${groupLine}</span>` : "") +
@@ -1154,6 +1180,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       `<span class="tile-bar"${barStyle} aria-hidden="true"></span>` +
       '<span class="tile-head">' +
       handle +
+      `<span class="dev-icon" aria-hidden="true">${deviceIconGlyph(rep && rep.entity_id)}</span>` +
       `<span class="tile-name">${escapeHtml(name)}</span>` +
       `<span class="dot" style="background:${dotColor}" aria-hidden="true"></span>` +
       "</span>" +
@@ -1291,7 +1318,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       '<div class="drawer-backdrop" id="drawer-backdrop"></div>' +
       `<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="${escapeHtml(name)}">` +
       "<header>" +
-      `<h3>${escapeHtml(name)}</h3>` +
+      `<h3>${deviceIconGlyph(device.rep && device.rep.entity_id)} ${escapeHtml(name)}</h3>` +
       (drawerSev.level
         ? `<span class="sev-chip">${escapeHtml(drawerSev.name)}</span>`
         : "") +
