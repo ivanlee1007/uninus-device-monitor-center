@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UNiNUS 設備監控中心 — 可行性評估 + 3 種設計方案預覽</title>
+<style>
+:root{
+  --bg:#eef1f5; --card:#fff; --text:#1c1c1e; --muted:#697077; --border:#e2e6eb;
+  --chip:#f1f3f6; --primary:#03a9f4; --field:#f7f9fb;
+  --sev-normal:#2e7d32; --sev-info:#0288d1; --sev-warning:#ef6c00;
+  --sev-critical:#c62828; --sev-offline:#78909c;
+}
+body.dark{
+  --bg:#111418; --card:#1b1f26; --text:#e8eaed; --muted:#9aa2ab; --border:#2a3038;
+  --chip:#242a33; --primary:#4cc3ff; --field:#20252d;
+}
+*{box-sizing:border-box; margin:0; padding:0;}
+body{font-family:Roboto,"Noto Sans TC",-apple-system,"Microsoft JhengHei",sans-serif;
+  background:var(--bg); color:var(--text); font-size:14px;}
+/* ---------- top bar ---------- */
+.topbar{position:sticky; top:0; z-index:50; background:var(--card); border-bottom:1px solid var(--border);
+  padding:10px 18px; display:flex; flex-wrap:wrap; gap:12px; align-items:center;}
+.brand{font-weight:700; font-size:15px; margin-right:6px;}
+.brand small{display:block; font-weight:400; color:var(--muted); font-size:11px;}
+.ptabs{display:flex; gap:6px; flex-wrap:wrap;}
+.ptab{border:1px solid var(--border); background:var(--chip); color:var(--text); border-radius:18px;
+  padding:6px 14px; cursor:pointer; font-size:13px;}
+.ptab.active{background:var(--primary); border-color:var(--primary); color:#fff; font-weight:600;}
+.controls{margin-left:auto; display:flex; gap:14px; align-items:center; color:var(--muted); font-size:12px;}
+.controls input[type=range]{width:160px; accent-color:var(--primary);}
+.tgl{border:1px solid var(--border); background:var(--chip); color:var(--text); border-radius:8px;
+  padding:5px 10px; cursor:pointer; font-size:12px;}
+.tgl.on{background:var(--primary); color:#fff; border-color:var(--primary);}
+/* ---------- layout ---------- */
+main{padding:18px;}
+.view{display:none;}
+.view.active{display:block;}
+.stage{margin:0 auto; transition:width .15s;}
+.constraint-note{background:color-mix(in srgb,var(--sev-warning) 10%,var(--card)); border:1px solid
+  color-mix(in srgb,var(--sev-warning) 40%,var(--border)); border-left:4px solid var(--sev-warning);
+  border-radius:8px; padding:8px 12px; font-size:12px; color:var(--text); margin-bottom:14px; line-height:1.6;}
+/* ---------- mock HA card shell ---------- */
+.ha-card{background:var(--card); border-radius:10px; border:1px solid var(--border);
+  box-shadow:0 1px 3px rgba(0,0,0,.08); padding:14px 16px; margin-bottom:16px;}
+.card-head{display:flex; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap;}
+.card-head h2{font-size:17px; font-weight:600;}
+.card-head .sub{color:var(--muted); font-size:12px;}
+.head-tools{margin-left:auto; display:flex; gap:6px; align-items:center;}
+.icon-btn{width:32px; height:32px; border-radius:50%; border:1px solid var(--border); background:var(--chip);
+  display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:15px;}
+/* ---------- filter toolbar ---------- */
+.filterbar{display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px;}
+.fchip{border:1px solid var(--border); background:var(--chip); border-radius:16px; padding:4px 12px;
+  font-size:12px; cursor:pointer; color:var(--text);}
+.fchip.active{background:var(--primary); color:#fff; border-color:var(--primary);}
+.search{border:1px solid var(--border); background:var(--field); border-radius:8px; padding:6px 10px;
+  font-size:12px; color:var(--text); width:170px;}
+/* ---------- severity ---------- */
+.sev-dot{width:10px; height:10px; border-radius:50%; display:inline-block; flex:none;
+  background:var(--sev, var(--sev-normal));}
+.sev-chip{font-size:11px; padding:2px 9px; border-radius:10px; color:#fff; font-weight:600;
+  background:var(--sev, var(--sev-normal)); white-space:nowrap;}
+.sev-normal{--sev:var(--sev-normal);} .sev-info{--sev:var(--sev-info);}
+.sev-warning{--sev:var(--sev-warning);} .sev-critical{--sev:var(--sev-critical);}
+.sev-offline{--sev:var(--sev-offline);}
+/* ---------- proposal A : grid ---------- */
+.dev-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(255px,1fr)); gap:12px;}
+.dev-card{background:var(--card); border:1px solid var(--border); border-top:3px solid var(--sev,var(--sev-normal));
+  border-radius:10px; padding:12px 14px; position:relative; box-shadow:0 1px 2px rgba(0,0,0,.06);}
+body.dark .dev-card{background:#1e232b;}
+.reorder-on .dev-card{outline:2px dashed color-mix(in srgb,var(--primary) 60%,transparent); cursor:grab;}
+.dev-card.dragging{opacity:.4;}
+.dev-head{display:flex; gap:8px; align-items:center; margin-bottom:8px;}
+.dev-icon{font-size:20px; flex:none;}
+.dev-name{font-weight:600; font-size:14px; line-height:1.2;}
+.dev-group{font-size:11px; color:var(--muted);}
+.dev-head .sev-chip{margin-left:auto;}
+.drag-handle{display:none; color:var(--muted); cursor:grab; font-size:14px; letter-spacing:-2px;}
+.reorder-on .drag-handle{display:block;}
+.dev-rep{display:flex; align-items:baseline; gap:8px; margin:6px 0 2px;}
+.rep-value{font-size:26px; font-weight:700; color:var(--sev,var(--sev-normal)); line-height:1;}
+.rep-unit{font-size:13px; font-weight:500; color:var(--muted); margin-left:2px;}
+.rep-entity{font-size:11px; color:var(--muted); word-break:break-all;}
+.label-list{list-style:none; margin-top:8px; border-top:1px dashed var(--border); padding-top:8px;}
+.label-list li{display:flex; align-items:center; gap:7px; padding:3px 0; font-size:12px;}
+.l-name{color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:46%;}
+.l-val{margin-left:auto; font-weight:600; white-space:nowrap;}
+.l-mode{font-size:10px; color:var(--muted); border:1px solid var(--border); border-radius:6px;
+  padding:0 5px; white-space:nowrap;}
+.dev-foot{display:flex; gap:10px; align-items:center; margin-top:8px; font-size:11px; color:var(--muted);
+  border-top:1px solid var(--border); padding-top:6px;}
+.bell{color:var(--sev,var(--sev-normal)); font-weight:600;}
+/* ---------- proposal B : grouped rows ---------- */
+.group-block{background:var(--card); border:1px solid var(--border); border-radius:10px; margin-bottom:14px;
+  overflow:hidden;}
+body.dark .group-block{background:#1e232b;}
+.group-head{display:flex; align-items:center; gap:10px; padding:10px 14px; background:var(--chip);
+  border-bottom:1px solid var(--border); font-weight:600; font-size:14px;}
+.group-head .count{font-weight:400; color:var(--muted); font-size:12px;}
+.group-head .spacer{margin-left:auto;}
+.dev-row{display:flex; align-items:center; gap:12px; padding:10px 14px; border-bottom:1px solid var(--border);
+  border-left:3px solid var(--sev,var(--sev-normal));}
+.dev-row:last-child{border-bottom:none;}
+.dev-row .drag-handle{display:none;}
+.reorder-on .dev-row .drag-handle{display:block;}
+.row-id{display:flex; align-items:center; gap:8px; min-width:190px;}
+.row-name{font-weight:600; font-size:13px;}
+.row-entity{font-size:11px; color:var(--muted);}
+.row-labels{display:flex; gap:8px; flex-wrap:wrap; flex:1;}
+.row-label{display:flex; align-items:center; gap:5px; background:var(--chip); border:1px solid var(--border);
+  border-radius:8px; padding:3px 9px; font-size:12px; white-space:nowrap;}
+.row-label b{font-weight:700;}
+.row-rep{text-align:right; min-width:110px;}
+.row-rep .v{font-size:20px; font-weight:700; color:var(--sev,var(--sev-normal));}
+.row-rep .u{font-size:11px; color:var(--muted);}
+.row-audit{border:1px solid var(--border); background:var(--chip); border-radius:8px; padding:5px 9px;
+  font-size:12px; cursor:pointer; white-space:nowrap;}
+body.compact .dev-row{padding:5px 14px;}
+body.compact .row-label{padding:1px 7px; font-size:11px;}
+/* ---------- proposal C : status wall ---------- */
+.wall{background:#0d1117; border:1px solid #21262d; border-radius:12px; padding:16px; color:#e6edf3;}
+.wall .w-title{display:flex; align-items:center; gap:10px; margin-bottom:14px;}
+.wall .w-title h2{font-size:17px;}
+.wall .w-title .live{margin-left:auto; font-size:11px; color:#7ee787; border:1px solid #2ea04366;
+  border-radius:10px; padding:2px 10px;}
+.kpis{display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:10px; margin-bottom:14px;}
+.kpi{background:#161b22; border:1px solid #21262d; border-radius:10px; padding:10px 12px;}
+.kpi .n{font-size:24px; font-weight:800; line-height:1.1;}
+.kpi .t{font-size:11px; color:#8b949e; margin-top:2px;}
+.kpi.critical .n{color:#ff6b6b;} .kpi.warning .n{color:#ffa94d;}
+.kpi.info .n{color:#4dabf7;} .kpi.normal .n{color:#51cf66;} .kpi.offline .n{color:#8b949e;}
+.tiles{display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:10px;}
+.tile{background:#161b22; border:1px solid #21262d; border-left:4px solid var(--tc,#30363d);
+  border-radius:10px; padding:10px 12px; cursor:pointer; transition:transform .1s;}
+.tile:hover{transform:translateY(-2px); border-color:#3d444d;}
+.tile .tn{font-size:12px; color:#c9d1d9; font-weight:600; display:flex; gap:6px; align-items:center;}
+.tile .tv{font-size:22px; font-weight:800; color:var(--tc); margin:4px 0 2px;}
+.tile .tm{font-size:10px; color:#8b949e;}
+.tile.offline{background:repeating-linear-gradient(45deg,#161b22,#161b22 8px,#1c2128 8px,#1c2128 16px);}
+.wall .w-note{margin-top:12px; font-size:11px; color:#8b949e;}
+/* drawer */
+.drawer-mask{position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:80; display:none;}
+.drawer{position:fixed; top:0; right:0; bottom:0; width:min(420px,92vw); background:#161b22;
+  border-left:1px solid #30363d; z-index:90; padding:18px; overflow-y:auto; display:none; color:#e6edf3;}
+.drawer.open,.drawer-mask.open{display:block;}
+.drawer h3{font-size:16px; margin-bottom:4px; display:flex; gap:8px; align-items:center;}
+.drawer .d-sub{font-size:12px; color:#8b949e; margin-bottom:12px;}
+.drawer section{margin-bottom:16px;}
+.drawer h4{font-size:12px; color:#8b949e; text-transform:uppercase; letter-spacing:.5px; margin-bottom:6px;}
+.d-row{display:flex; gap:8px; align-items:center; font-size:13px; padding:5px 0; border-bottom:1px solid #21262d;}
+.d-row .v{margin-left:auto; font-weight:700;}
+.d-audit{font-size:12px; padding:6px 0; border-bottom:1px solid #21262d; line-height:1.5;}
+.d-audit .t{color:#8b949e;}
+.d-close{position:absolute; top:12px; right:14px; background:none; border:none; color:#8b949e;
+  font-size:20px; cursor:pointer;}
+/* ---------- settings view ---------- */
+.settings-wrap{display:flex; gap:0; background:var(--card); border:1px solid var(--border);
+  border-radius:10px; overflow:hidden; min-height:520px;}
+.s-nav{width:210px; flex:none; background:var(--chip); border-right:1px solid var(--border); padding:10px 0;}
+.s-nav button{display:block; width:100%; text-align:left; border:none; background:none; color:var(--text);
+  padding:11px 16px; font-size:13px; cursor:pointer; border-left:3px solid transparent;}
+.s-nav button.active{background:var(--card); border-left-color:var(--primary); font-weight:600;}
+.s-nav .hint{padding:10px 16px; font-size:11px; color:var(--muted); line-height:1.6; border-top:1px solid var(--border); margin-top:8px;}
+.s-body{flex:1; padding:18px 20px; overflow-x:auto;}
+.s-panel{display:none;} .s-panel.active{display:block;}
+.s-panel h3{font-size:15px; margin-bottom:4px;}
+.s-panel .desc{font-size:12px; color:var(--muted); margin-bottom:14px; line-height:1.6;}
+table.mock{width:100%; border-collapse:collapse; font-size:12.5px;}
+table.mock th{text-align:left; color:var(--muted); font-weight:500; border-bottom:2px solid var(--border);
+  padding:7px 8px; font-size:11.5px; white-space:nowrap;}
+table.mock td{border-bottom:1px solid var(--border); padding:8px; vertical-align:middle;}
+table.mock tr:hover td{background:var(--chip);}
+code.eid{font-family:Consolas,monospace; font-size:11.5px; color:var(--muted);}
+.pill-btn{border:1px solid var(--border); background:var(--chip); border-radius:8px; padding:4px 10px;
+  font-size:12px; cursor:pointer; color:var(--text);}
+.pill-btn.danger{color:var(--sev-critical); border-color:color-mix(in srgb,var(--sev-critical) 40%,var(--border));}
+.pill-btn.primary{background:var(--primary); border-color:var(--primary); color:#fff; font-weight:600;}
+.flow-form{background:var(--field); border:1px solid var(--border); border-radius:10px; padding:16px; margin-top:14px;}
+.flow-form h4{font-size:13px; margin-bottom:12px;}
+.form-row{display:flex; gap:10px; align-items:center; margin-bottom:10px; flex-wrap:wrap;}
+.form-row label{width:130px; flex:none; font-size:12.5px; color:var(--text);}
+.selector{border:1px solid var(--border); background:var(--card); border-radius:8px; padding:7px 10px;
+  font-size:12.5px; min-width:220px; display:flex; gap:8px; align-items:center; color:var(--text);}
+.selector .arrow{margin-left:auto; color:var(--muted);}
+select.mock-sel{border:1px solid var(--border); background:var(--card); color:var(--text); border-radius:8px;
+  padding:7px 8px; font-size:12.5px;}
+.switch-mock{width:36px; height:20px; border-radius:10px; background:var(--sev-normal); position:relative; flex:none;}
+.switch-mock::after{content:""; position:absolute; top:2px; right:2px; width:16px; height:16px;
+  border-radius:50%; background:#fff;}
+.switch-mock.off{background:var(--border);} .switch-mock.off::after{right:auto; left:2px;}
+.flow-actions{display:flex; gap:10px; justify-content:flex-end; margin-top:14px; border-top:1px solid var(--border); padding-top:12px;}
+.swatch{display:inline-block; width:14px; height:14px; border-radius:4px; vertical-align:-2px; margin-right:6px;
+  background:var(--sev);}
+/* notes */
+.notes{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px 16px;
+  font-size:12.5px; color:var(--muted); line-height:1.8; margin-top:4px;}
+.notes b{color:var(--text);}
+.group-tag{font-size:10.5px; border:1px solid var(--border); color:var(--muted); border-radius:6px; padding:0 6px;}
+@media (max-width:760px){
+  .settings-wrap{flex-direction:column;} .s-nav{width:100%; display:flex; overflow-x:auto;}
+  .s-nav button{white-space:nowrap; border-left:none; border-bottom:3px solid transparent;}
+  .s-nav button.active{border-bottom-color:var(--primary);}
+  .row-id{min-width:130px;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">UNiNUS 設備監控中心<small>Integration + Lovelace Card 設計方案預覽(靜態 mockup,非production UI)</small></div>
+  <nav class="ptabs">
+    <button class="ptab active" data-view="a">方案 A · 網格緊湊卡</button>
+    <button class="ptab" data-view="b">方案 B · 群組區塊列</button>
+    <button class="ptab" data-view="c">方案 C · 監控狀態牆</button>
+    <button class="ptab" data-view="s">設定功能預覽(分頁)</button>
+  </nav>
+  <div class="controls">
+    <span>卡片寬度 <input type="range" id="widthRange" min="380" max="1280" value="1080"> <b id="widthVal">1080px</b></span>
+    <button class="tgl" id="themeTgl">🌙 深色</button>
+  </div>
+</header>
+
+<main>
+<div class="constraint-note">
+  ⚠️ <b>架構限制(三方案共用)</b>:HA 沒有官方 API 允許第三方 integration/card 自動在 Lovelace dashboard 插入「獨立子卡片」或讓其在 dashboard 上拖曳排位的
+  (dashboard 內容由使用者自管的 storage/YAML 擁有)。因此「系統自動創建子卡片」的實作方式為:<b>單一 master card 依 integration 設定(每 device 一個 config subentry)動態渲染子卡</b>,
+  新增/刪除監視裝置只改 integration 設定,子卡即時自動增生;排列順序於卡片內編輯模式拖曳(存 integration storage)。此為標準做法,不影響其他需求。
+</div>
+
+<!-- ============ 方案 A ============ -->
+<section class="view active" id="view-a">
+  <div class="stage" id="stage-a">
+    <div class="ha-card">
+      <div class="card-head">
+        <h2>🏥 UNiNUS 設備監控中心</h2><span class="sub">uninus_device_monitor · 7 台裝置</span>
+        <div class="head-tools">
+          <button class="tgl" id="reorderA">✥ 排列模式</button>
+          <span class="icon-btn" title="設定(Options Flow)">⚙️</span>
+        </div>
+      </div>
+      <div class="filterbar" id="filterA"></div>
+      <div class="dev-grid" id="gridA"></div>
+    </div>
+    <div class="notes">
+      <b>方案 A 特色</b>:最接近 HA 原生/Mushroom 風格。auto-fill 網格隨卡片寬度自適應(拖曳上方「卡片寬度」滑桿驗證),每張子卡 = 裝置健康總況(頂邊色條 + severity chip)+ 代表 entity 大數字 + 子標籤清單(名稱/數值/顯示模式徽章)。<br>
+      <b>適合</b>:裝置數中等(≲30)、強調一眼掃視整體健康度。<b>取捨</b>:子標籤多時卡片變高;無群組區塊(以篩選 chip 呈現)。
+    </div>
+  </div>
+</section>
+
+<!-- ============ 方案 B ============ -->
+<section class="view" id="view-b">
+  <div class="stage" id="stage-b">
+    <div class="ha-card">
+      <div class="card-head">
+        <h2>🏥 UNiNUS 設備監控中心</h2><span class="sub">依群組分區 · 表格列風格</span>
+        <div class="head-tools">
+          <button class="tgl" id="densityTgl">☰ 緊湊密度</button>
+          <button class="tgl" id="reorderB">✥ 排列模式</button>
+          <span class="icon-btn" title="設定(Options Flow)">⚙️</span>
+        </div>
+      </div>
+      <div class="filterbar" id="filterB"></div>
+      <div id="groupsB"></div>
+    </div>
+    <div class="notes">
+      <b>方案 B 特色</b>:群組標籤(section)為主要分類,同群組子卡集中在同一區塊;每台裝置一列(沿用既有表格樣式),子標籤以 chip 內嵌列內,右側代表值 + severity + 稽核按鈕。密度可切換(緊湊/標準),列可拖曳排序(順序存 integration,區塊內生效)。<br>
+      <b>適合</b>:裝置數多、需要群組對照與稽核快速入口。<b>取捨</b>:窄寬度時列內 chip 換行、資訊密度下降(需靠「緊湊密度」與篩選)。
+    </div>
+  </div>
+</section>
+
+<!-- ============ 方案 C ============ -->
+<section class="view" id="view-c">
+  <div class="stage" id="stage-c">
+    <div class="wall">
+      <div class="w-title"><h2>🖥️ UNiNUS 監控中心 · Status Wall</h2><span class="live">● LIVE</span></div>
+      <div class="kpis" id="kpisC"></div>
+      <div class="tiles" id="tilesC"></div>
+      <div class="w-note">點任一方塊開啟右側詳細抽屜(子標籤全列 + 最近稽核 + 綁定告警規則)。深色為本方案預設(監控中心風格),light/dark 仍跟隨 HA 主題設定可切換。</div>
+    </div>
+    <div class="notes" style="margin-top:14px">
+      <b>方案 C 特色</b>:「監控中心」導向。頂層 KPI 總覽(各 severity 計數 + 進行中告警),下方 heat-tile 牆以色彩面積呈現整體健康;offline 裝置以斜紋底標記;點擊開抽屜看明細/稽核/告警綁定。tile 最小寬度比 A/B 更小 → 同寬度可容納更多裝置。<br>
+      <b>適合</b>:大畫面壁掛監控、裝置數多(≳30)、強調告警應變。<b>取捨</b>:單卡資訊量最低(需點擊展開),子標籤不直接可讀;實作成本最高(抽屜 + KPI 聚合)。
+    </div>
+  </div>
+</section>
+
+<!-- ============ 設定預覽 ============ -->
+<section class="view" id="view-s">
+  <div class="stage" style="max-width:1080px">
+    <div class="constraint-note" style="border-left-color:var(--primary); border-color:color-mix(in srgb,var(--primary) 40%,var(--border)); background:color-mix(in srgb,var(--primary) 8%,var(--card));">
+      設定surface 採用 <b>HA 原生 Options Flow(config subentry)</b>:全部欄位使用原廠 selector(DeviceSelector / EntitySelector / SelectSelector / BooleanSwitch),
+      符合「使用 HA 原廠 UI 元件」與設計規範。下圖為 Options Flow 各分頁的靜態 mockup。
+    </div>
+    <div class="settings-wrap">
+      <nav class="s-nav" id="sNav">
+        <button class="active" data-panel="p1">📱 裝置與子卡</button>
+        <button data-panel="p2">🎨 全域嚴重等級規則</button>
+        <button data-panel="p3">🔔 告警規則</button>
+        <button data-panel="p4">🏷️ 群組標籤</button>
+        <button data-panel="p5">📋 稽核記錄</button>
+        <div class="hint">每台監視裝置 = 一個 config subentry(stable ID、可同名、數量不限),與 OpenCWB 多作物架構相同模式。</div>
+      </nav>
+      <div class="s-body">
+        <!-- p1 -->
+        <div class="s-panel active" id="p1">
+          <h3>裝置與子卡</h3>
+          <div class="desc">新增/刪除/編輯監視裝置;子卡由 master card 自動渲染,無需手動新增 Lovelace 卡片。</div>
+          <table class="mock"><thead><tr><th></th><th>裝置</th><th>群組</th><th>代表 Entity</th><th>子標籤</th><th>狀態</th><th></th></tr></thead>
+          <tbody id="p1rows"></tbody></table>
+          <div style="margin-top:10px"><button class="pill-btn primary">＋ 新增裝置(config subentry)</button></div>
+          <div class="flow-form">
+            <h4>新增/編輯裝置 — Options Flow 表單(mock)</h4>
+            <div class="form-row"><label>裝置</label><div class="selector">📟 irrigation-zone-1-controller(Device Selector)<span class="arrow">▾</span></div></div>
+            <div class="form-row"><label>代表 Entity</label><div class="selector">🌱 sensor.zone1_soil_moisture(Entity Selector)<span class="arrow">▾</span></div></div>
+            <div class="form-row"><label>代表顯示方式</label>
+              <select class="mock-sel"><option>狀態(state)</option><option>屬性(attribute)</option><option>僅名稱</option></select>
+              <select class="mock-sel" style="min-width:160px"><option>屬性:feels_like</option></select></div>
+            <div class="form-row"><label>子標籤(不定數)</label><span style="font-size:11.5px;color:var(--muted)">每列一筆:entity + 顯示方式 + 屬性 + 嚴重度規則</span></div>
+            <div class="form-row" style="padding-left:140px">
+              <div class="selector" style="min-width:190px">💧 input_number.irrigation_time_z1<span class="arrow">▾</span></div>
+              <select class="mock-sel"><option>狀態</option><option selected>屬性</option><option>僅名稱</option></select>
+              <select class="mock-sel"><option>沿用型別規則</option><option>自訂等級</option></select>
+              <button class="pill-btn danger">✕</button>
+            </div>
+            <div class="form-row" style="padding-left:140px">
+              <div class="selector" style="min-width:190px">🚨 binary_sensor.zone1_leak<span class="arrow">▾</span></div>
+              <select class="mock-sel"><option>狀態</option><option>屬性</option><option selected>僅名稱</option></select>
+              <select class="mock-sel"><option>沿用型別規則</option><option>自訂等級</option></select>
+              <button class="pill-btn danger">✕</button>
+            </div>
+            <div class="form-row" style="padding-left:140px"><button class="pill-btn">＋ 新增子標籤</button>
+              <span style="font-size:11.5px;color:var(--muted)">排序:卡片內「排列模式」拖曳,或在此以序號調整</span></div>
+          </div>
+          <div class="flow-actions"><button class="pill-btn">取消</button><button class="pill-btn primary">儲存</button></div>
+        </div>
+        <!-- p2 -->
+        <div class="s-panel" id="p2">
+          <h3>全域嚴重等級規則</h3>
+          <div class="desc">以「entity 種類」(domain / device_class)為單位的共用規則,套用在所有子卡與子標籤;等級→顏色全域一致。規則由上而下匹配,取先命中者。</div>
+          <table class="mock"><thead><tr><th>#</th><th>Entity 種類</th><th>條件</th><th>嚴重等級</th><th>顏色</th><th></th></tr></thead>
+          <tbody id="p2rows"></tbody></table>
+          <div style="margin-top:10px"><button class="pill-btn primary">＋ 新增規則</button>
+          <span style="font-size:11.5px;color:var(--muted); margin-left:10px">顏色可自選(預設五色);unavailable 一律視為 offline 灰。</span></div>
+        </div>
+        <!-- p3 -->
+        <div class="s-panel" id="p3">
+          <h3>告警規則(附掛於嚴重等級)</h3>
+          <div class="desc">每個 severity 等級可綁定告警動作;動作實際為呼叫 HA 內建 service(scripts.* / notify.* / homeassistant.turn_on automation.* 等)。
+          評估在 <b>integration 後端</b>進行(state-change listener),24/7 生效、不依賴 dashboard 開否;service 名稱經 picker 選擇、target/data 後端驗證(安全邊界)。</div>
+          <table class="mock"><thead><tr><th>觸等</th><th>綁定 Service</th><th>Target</th><th>Data</th><th>啟用</th><th>測試</th></tr></thead>
+          <tbody id="p3rows"></tbody></table>
+          <div style="margin-top:10px"><button class="pill-btn primary">＋ 新增告警規則</button></div>
+          <div class="flow-form" style="margin-top:14px">
+            <h4>告警規則明細(選取一條)</h4>
+            <div class="form-row"><label>觸發等級</label><select class="mock-sel"><option selected>🔴 Critical</option><option>🟠 Warning</option><option>🔵 Info</option></select></div>
+            <div class="form-row"><label>Service</label><div class="selector">script.emergency_notify(Select Selector:列出已註冊 service)<span class="arrow">▾</span></div></div>
+            <div class="form-row"><label>Target</label><div class="selector">—(此 service 無 target)<span class="arrow">▾</span></div></div>
+            <div class="form-row"><label>Data</label><div class="selector" style="font-family:Consolas,monospace">{ "message": "{{device}} {{value}}{{unit}}" }<span class="arrow">▾</span></div></div>
+            <div class="form-row"><label>冷卻/靜音</label><select class="mock-sel"><option selected>30 分鐘靜音</option><option>不靜音</option><option>自訂</option></select>
+              <div class="switch-mock"></div><span style="font-size:12px">啟用</span></div>
+          </div>
+          <div class="flow-actions"><button class="pill-btn">取消</button><button class="pill-btn primary">儲存</button></div>
+        </div>
+        <!-- p4 -->
+        <div class="s-panel" id="p4">
+          <h3>群組標籤</h3>
+          <div class="desc">新增群組並指定子卡歸屬;同群組子卡在 dashboard 同一區塊顯示(方案 B 為區塊、方案 A/C 為篩選/排序群)。</div>
+          <div id="p4groups"></div>
+          <div style="margin-top:10px"><button class="pill-btn primary">＋ 新增群組</button></div>
+        </div>
+        <!-- p5 -->
+        <div class="s-panel" id="p5">
+          <h3>稽核記錄</h3>
+          <div class="desc">integration 後端對每個監視 entity 的狀態變化產生稽核記錄(時間、entity、舊→新值、觸發等級、連動告警)。
+          保存於 integration 自有 Store(JSONL ring buffer,可設保留天數);HA recorder 預設不記錄自訂事件,故不依賴 recorder。可匯出 CSV。</div>
+          <div class="form-row" style="margin-bottom:12px">
+            <select class="mock-sel"><option>全部裝置</option><option>養液桶 A</option><option>灌溉區 1</option></select>
+            <select class="mock-sel"><option>全部等級</option><option>Critical</option><option>Warning</option><option>Offline</option></select>
+            <select class="mock-sel"><option>保留 90 天</option><option>30 天</option><option>180 天</option></select>
+            <button class="pill-btn">⬇ 匯出 CSV</button>
+          </div>
+          <table class="mock"><thead><tr><th>時間</th><th>裝置</th><th>Entity</th><th>變化</th><th>等級</th><th>連動動作</th></tr></thead>
+          <tbody id="p5rows"></tbody></table>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<!-- drawer for C -->
+<div class="drawer-mask" id="drawerMask"></div>
+<aside class="drawer" id="drawerC">
+  <button class="d-close" id="drawerClose">✕</button>
+  <div id="drawerBody"></div>
+</aside>
+
+<script>
+/* ---------------- data ---------------- */
+const SEV={normal:{label:"正常",c:"var(--sev-normal)"},info:{label:"資訊",c:"var(--sev-info)"},
+ warning:{label:"警告",c:"var(--sev-warning)"},critical:{label:"嚴重",c:"var(--sev-critical)"},
+ offline:{label:"離線",c:"var(--sev-offline)"}};
+const GROUPS=["灌溉系統","養液管理","環境監測","設備健康"];
+const DEVICES=[
+ {id:"zone1",name:"灌溉區 1",icon:"💧",group:"灌溉系統",sev:"warning",note:"土壤濕度低於警告門檻",updated:"09:12",alerts:0,
+  rep:{entity:"sensor.zone1_soil_moisture",label:"土壤濕度",value:"32",unit:"%",mode:"state"},
+  labels:[{name:"灌溉時間 Z1",entity:"input_number.irrigation_time_z1",value:"1800",unit:"秒",mode:"state",sev:"normal"},
+          {name:"流量",entity:"sensor.zone1_flow",value:"12.4",unit:"L/min",mode:"state",sev:"normal"},
+          {name:"漏水偵測",entity:"binary_sensor.zone1_leak",value:null,mode:"name",sev:"normal"}]},
+ {id:"zone2",name:"灌溉區 2",icon:"💧",group:"灌溉系統",sev:"normal",note:"",updated:"09:10",alerts:0,
+  rep:{entity:"sensor.zone2_soil_moisture",label:"土壤濕度",value:"41",unit:"%",mode:"state"},
+  labels:[{name:"灌溉時間 Z2",entity:"input_number.irrigation_time_z2",value:"2400",unit:"秒",mode:"state",sev:"normal"},
+          {name:"管線壓力",entity:"sensor.zone2_pressure",value:"2.1",unit:"bar",mode:"state",sev:"info"}]},
+ {id:"tanka",name:"養液桶 A",icon:"🧪",group:"養液管理",sev:"critical",note:"養液液位危急",updated:"09:12",alerts:1,
+  rep:{entity:"sensor.tank_a_level",label:"養液液位",value:"18",unit:"%",mode:"state"},
+  labels:[{name:"EC(補償溫度)",entity:"sensor.tank_a_ec",value:"24.1",unit:"°C",mode:"attribute:temperature",sev:"normal"},
+          {name:"pH 值",entity:"sensor.tank_a_ph",value:"6.1",unit:"",mode:"state",sev:"warning"},
+          {name:"供應泵",entity:"switch.tank_a_pump",value:"on",unit:"",mode:"state",sev:"info"}]},
+ {id:"tankb",name:"養液桶 B",icon:"🧪",group:"養液管理",sev:"normal",note:"",updated:"09:08",alerts:0,
+  rep:{entity:"sensor.tank_b_level",label:"養液液位",value:"76",unit:"%",mode:"state"},
+  labels:[{name:"EC 值",entity:"sensor.tank_b_ec",value:"1.8",unit:"mS/cm",mode:"state",sev:"normal"},
+          {name:"pH 值",entity:"sensor.tank_b_ph",value:"6.4",unit:"",mode:"state",sev:"normal"}]},
+ {id:"weather",name:"氣象站",icon:"🌤️",group:"環境監測",sev:"info",note:"紫外線指數高",updated:"09:11",alerts:1,
+  rep:{entity:"sensor.weather_temp",label:"戶外溫度",value:"33.5",unit:"°C",mode:"state"},
+  labels:[{name:"濕度",entity:"sensor.weather_humidity",value:"78",unit:"%",mode:"state",sev:"normal"},
+          {name:"UV 指數",entity:"sensor.weather_uv",value:"9",unit:"",mode:"state",sev:"warning"},
+          {name:"降雨偵測",entity:"binary_sensor.weather_rain",value:null,mode:"name",sev:"normal"}]},
+ {id:"emos",name:"EMOS 控制器 R5202E",icon:"🖥️",group:"設備健康",sev:"warning",note:"訊號弱",updated:"09:05",alerts:1,
+  rep:{entity:"sensor.emos_uptime",label:"運轉時間",value:"12d 4h",unit:"",mode:"state"},
+  labels:[{name:"訊號強度",entity:"sensor.emos_rssi",value:"-67",unit:"dBm",mode:"state",sev:"warning"},
+          {name:"韌體版本",entity:"sensor.emos_info",value:"v1.4.2",unit:"",mode:"attribute:firmware",sev:"normal"},
+          {name:"Watchdog",entity:"binary_sensor.emos_wdt",value:null,mode:"name",sev:"normal"}]},
+ {id:"trap",name:"捕蟲燈",icon:"🪤",group:"設備健康",sev:"offline",note:"Entity unavailable",updated:"12/13 22:10",alerts:0,
+  rep:{entity:"binary_sensor.trap_full",label:"满溢偵測",value:"unavailable",unit:"",mode:"state"},
+  labels:[{name:"電池",entity:"sensor.trap_battery",value:"—",unit:"",mode:"state",sev:"offline"}]},
+];
+let ORDER=DEVICES.map(d=>d.id);
+const AUDIT=[
+ {t:"12/14 09:12",d:"養液桶 A",e:"sensor.tank_a_level",from:"23 %",to:"18 %",sev:"critical",act:"執行 script.emergency_notify"},
+ {t:"12/14 08:47",d:"灌溉區 1",e:"sensor.zone1_soil_moisture",from:"36 %",to:"32 %",sev:"warning",act:"進入 warning(notify.mobile_app,30 分靜音)"},
+ {t:"12/13 22:10",d:"捕蟲燈",e:"binary_sensor.trap_full",from:"off",to:"unavailable",sev:"offline",act:"—"},
+];
+const RULES=[
+ {type:"binary_sensor · device_class=problem",cond:"state = on",sev:"critical"},
+ {type:"sensor · device_class=moisture",cond:"value < 35 %",sev:"warning"},
+ {type:"sensor · device_class=moisture",cond:"value < 20 %",sev:"critical"},
+ {type:"sensor · device_class=signal_strength",cond:"value < -70 dBm",sev:"warning"},
+ {type:"所有 entity 種類",cond:"state = unavailable",sev:"offline"},
+ {type:"預設(無命中)",cond:"—",sev:"normal"},
+];
+const ALERT_RULES=[
+ {sev:"critical",svc:"script.emergency_notify",tgt:"—",data:'{ "message": "{{device}} 危急" }',on:true},
+ {sev:"warning",svc:"notify.mobile_app_ivans",tgt:"device: ivans_phone",data:'{ "title": …, "message": … }',on:true},
+ {sev:"critical",svc:"homeassistant.turn_on",tgt:"automation.frost_alarm",data:"—",on:false},
+];
+const state={view:"a",group:"全部",q:"",reorder:false,density:false};
+const $=s=>document.querySelector(s);
+const dev=id=>DEVICES.find(d=>d.id===id);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const modeTag=m=>m.startsWith("attribute")?`屬性:${m.split(":")[1]}`:(m==="name"?"僅名稱":"狀態");
+
+/* ---------------- filters ---------------- */
+function renderFilters(el){
+  el.innerHTML=["全部",...GROUPS].map(g=>
+    `<button class="fchip ${state.group===g?"active":""}" data-g="${esc(g)}">${esc(g)}</button>`).join("")
+    +`<input class="search" placeholder="搜尋裝置 / entity…" value="${esc(state.q)}">`;
+  el.querySelectorAll(".fchip").forEach(b=>b.onclick=()=>{state.group=b.dataset.g;renderCurrent();});
+  el.querySelector(".search").oninput=e=>{state.q=e.target.value;renderCurrent();};
+}
+function visible(){
+  let list=ORDER.map(dev);
+  if(state.group!=="全部")list=list.filter(d=>d.group===state.group);
+  if(state.q){const q=state.q.toLowerCase();
+    list=list.filter(d=>d.name.toLowerCase().includes(q)||d.rep.entity.toLowerCase().includes(q)||
+      d.labels.some(l=>l.entity.toLowerCase().includes(q)));}
+  return list;
+}
+
+/* ---------------- proposal A ---------------- */
+function renderA(){
+  renderFilters($("#filterA"));
+  const g=$("#gridA"); g.className="dev-grid"+(state.reorder?" reorder-on":"");
+  g.innerHTML=visible().map((d,i)=>`
+   <div class="dev-card sev-${d.sev}" draggable="${state.reorder}" data-id="${d.id}" data-idx="${i}">
+     <div class="dev-head">
+       <span class="drag-handle">⠿</span><span class="dev-icon">${d.icon}</span>
+       <div><div class="dev-name">${esc(d.name)}</div><div class="dev-group">${esc(d.group)} · <span class="group-tag">${esc(d.rep.entity)}</span></div></div>
+       <span class="sev-chip">${SEV[d.sev].label}</span>
+     </div>
+     <div class="dev-rep"><div class="rep-value">${esc(d.rep.value)}<span class="rep-unit">${esc(d.rep.unit)}</span></div></div>
+     <div class="rep-entity">${esc(d.rep.label)} · ${modeTag(d.rep.mode)}${d.note?` · ${esc(d.note)}`:""}</div>
+     <ul class="label-list">${d.labels.map(l=>`
+       <li class="sev-${l.sev}"><span class="sev-dot"></span><span class="l-name" title="${esc(l.entity)}">${esc(l.name)}</span>
+       <span class="l-val">${l.value==null?"":esc(l.value)+(l.unit?" "+esc(l.unit):"")}</span>
+       <span class="l-mode">${modeTag(l.mode)}</span></li>`).join("")}
+     </ul>
+     <div class="dev-foot"><span>更新 ${esc(d.updated)}</span>${d.alerts?`<span class="bell">🔔 ${d.alerts} 告警中</span>`:""}<span style="margin-left:auto">${d.labels.length} 子標籤</span></div>
+   </div>`).join("");
+  bindDrag(g);
+}
+
+/* ---------------- proposal B ---------------- */
+function renderB(){
+  renderFilters($("#filterB"));
+  document.body.classList.toggle("compact",state.density);
+  const list=visible();
+  $("#groupsB").innerHTML=GROUPS.map(gr=>{
+    const items=list.filter(d=>d.group===gr);
+    if(!items.length)return "";
+    const worst=items.reduce((w,d)=>SEV_RANK[d.sev]>SEV_RANK[w]?d.sev:w,"normal");
+    return `<div class="group-block">
+      <div class="group-head"><span class="sev-dot sev-${worst}"></span>${esc(gr)}
+        <span class="count">${items.length} 台</span><span class="spacer"></span>
+        <span class="sev-chip sev-${worst}">最壞:${SEV[worst].label}</span>
+        <button class="pill-btn" title="收合">▾</button></div>
+      ${items.map((d,i)=>`
+      <div class="dev-row sev-${d.sev}" draggable="${state.reorder}" data-id="${d.id}" data-idx="${i}">
+        <span class="drag-handle">⠿</span>
+        <div class="row-id"><span class="dev-icon">${d.icon}</span>
+          <div><div class="row-name">${esc(d.name)}</div><div class="row-entity">${esc(d.rep.entity)}</div></div></div>
+        <div class="row-labels">${d.labels.map(l=>`<span class="row-label sev-${l.sev}"><span class="sev-dot"></span>${esc(l.name)}
+          <b>${l.value==null?"":esc(l.value)+(l.unit?" "+esc(l.unit):"")}</b><span class="l-mode">${modeTag(l.mode)}</span></span>`).join("")}</div>
+        <div class="row-rep"><span class="v">${esc(d.rep.value)}</span><span class="u"> ${esc(d.rep.unit||"")}</span><br>
+          <span class="sev-chip sev-${d.sev}">${SEV[d.sev].label}</span></div>
+        <button class="row-audit" title="稽核記錄">📋 稽核</button>
+      </div>`).join("")}
+    </div>`;}).join("")||`<div style="color:var(--muted);padding:20px">無符合篩選的裝置</div>`;
+  bindDrag($("#groupsB"));
+}
+const SEV_RANK={normal:0,info:1,warning:2,critical:3,offline:4};
+
+/* ---------------- proposal C ---------------- */
+const TILE_C={normal:"#51cf66",info:"#4dabf7",warning:"#ffa94d",critical:"#ff6b6b",offline:"#8b949e"};
+function renderC(){
+  const all=visible();
+  const counts={normal:0,info:0,warning:0,critical:0,offline:0};
+  all.forEach(d=>counts[d.sev]++);
+  const alerts=all.reduce((s,d)=>s+d.alerts,0);
+  $("#kpisC").innerHTML=[
+    ["總裝置",all.length,""],["正常",counts.normal,"normal"],["資訊",counts.info,"info"],
+    ["警告",counts.warning,"warning"],["嚴重",counts.critical,"critical"],["離線",counts.offline,"offline"],
+    ["進行中告警",alerts,alerts?"critical":""]].map(([t,n,c])=>
+    `<div class="kpi ${c}"><div class="n">${n}</div><div class="t">${t}</div></div>`).join("");
+  $("#tilesC").innerHTML=all.map(d=>`
+    <div class="tile ${d.sev==="offline"?"offline":""}" data-id="${d.id}" style="--tc:${TILE_C[d.sev]}">
+      <div class="tn">${d.icon} ${esc(d.name)} <span style="margin-left:auto;font-size:10px;color:${TILE_C[d.sev]}">●</span></div>
+      <div class="tv">${esc(d.rep.value)}<span style="font-size:11px;color:#8b949e"> ${esc(d.rep.unit||"")}</span></div>
+      <div class="tm">${esc(d.rep.entity)} · ${d.labels.length} 子標籤${d.alerts?` · 🔔${d.alerts}`:""}</div>
+    </div>`).join("");
+  $("#tilesC").querySelectorAll(".tile").forEach(t=>t.onclick=()=>openDrawer(t.dataset.id));
+}
+function openDrawer(id){
+  const d=dev(id);
+  const rules=ALERT_RULES.filter(r=>r.sev===d.sev);
+  $("#drawerBody").innerHTML=`
+    <h3>${d.icon} ${esc(d.name)} <span class="sev-chip sev-${d.sev}">${SEV[d.sev].label}</span></h3>
+    <div class="d-sub">${esc(d.group)} · ${esc(d.rep.entity)} · 更新 ${esc(d.updated)}${d.note?` · ${esc(d.note)}`:""}</div>
+    <section><h4>代表 Entity</h4><div class="d-row">${esc(d.rep.label)}<span class="v" style="color:${TILE_C[d.sev]}">${esc(d.rep.value)} ${esc(d.rep.unit||"")}</span></div></section>
+    <section><h4>子標籤</h4>${d.labels.map(l=>`<div class="d-row"><span class="sev-dot" style="background:${TILE_C[l.sev]}"></span>${esc(l.name)}
+      <code style="color:#8b949e;font-size:10px">${esc(l.entity)}</code><span class="v">${l.value==null?"—":esc(l.value)+" "+esc(l.unit||"")} <span style="font-size:10px;color:#8b949e">${modeTag(l.mode)}</span></span></div>`).join("")}</section>
+    <section><h4>綁定告警規則(此等級)</h4>${rules.length?rules.map(r=>`<div class="d-row">${r.on?"🔔":"🔕"} <code style="font-size:11px">${esc(r.svc)}</code><span class="v" style="font-size:11px;color:#8b949e">${esc(r.tgt)}</span></div>`).join(""):`<div class="d-row" style="color:#8b949e">此等級未綁定告警動作</div>`}</section>
+    <section><h4>最近稽核</h4>${AUDIT.filter(a=>a.d===d.name).map(a=>`<div class="d-audit"><span class="t">${a.t}</span> · <code style="font-size:11px">${esc(a.e)}</code> ${esc(a.from)} → <b>${esc(a.to)}</b><br><span style="color:#8b949e">${esc(a.act)}</span></div>`).join("")||`<div class="d-audit" style="color:#8b949e">無記錄</div>`}</section>
+    <section><h4>動作</h4><button class="pill-btn" style="margin-right:8px">查看完整歷史</button><button class="pill-btn">編輯此裝置</button></section>`;
+  $("#drawerC").classList.add("open");$("#drawerMask").classList.add("open");
+}
+function closeDrawer(){$("#drawerC").classList.remove("open");$("#drawerMask").classList.remove("open");}
+$("#drawerClose").onclick=closeDrawer;$("#drawerMask").onclick=closeDrawer;
+
+/* ---------------- drag reorder ---------------- */
+function bindDrag(container){
+  if(!state.reorder)return;
+  let dragEl=null;
+  container.querySelectorAll("[draggable=true]").forEach(el=>{
+    el.addEventListener("dragstart",e=>{dragEl=el;el.classList.add("dragging");e.dataTransfer.setData("text",el.dataset.id);});
+    el.addEventListener("dragend",()=>{el.classList.remove("dragging");dragEl=null;});
+    el.addEventListener("dragover",e=>e.preventDefault());
+    el.addEventListener("drop",e=>{e.preventDefault();
+      const fromId=dragEl?.dataset.id, toId=el.dataset.id;
+      if(!fromId||fromId===toId)return;
+      ORDER=ORDER.filter(x=>x!==fromId);
+      ORDER.splice(ORDER.indexOf(toId),0,fromId);
+      renderCurrent();});
+  });
+}
+
+/* ---------------- settings ---------------- */
+function renderSettings(){
+  $("#p1rows").innerHTML=ORDER.map(id=>{const d=dev(id);return `
+    <tr class="sev-${d.sev}"><td><span class="sev-dot"></span></td>
+    <td>${d.icon} <b>${esc(d.name)}</b></td><td><span class="group-tag">${esc(d.group)}</span></td>
+    <td><code class="eid">${esc(d.rep.entity)}</code></td><td>${d.labels.length} 個</td>
+    <td><span class="sev-chip">${SEV[d.sev].label}</span></td>
+    <td><button class="pill-btn">編輯</button> <button class="pill-btn danger">刪除</button></td></tr>`;}).join("");
+  $("#p2rows").innerHTML=RULES.map((r,i)=>`
+    <tr><td>${i+1}</td><td>${esc(r.type)}</td><td><code class="eid">${esc(r.cond)}</code></td>
+    <td><span class="sev-chip sev-${r.sev}">${SEV[r.sev].label}</span></td>
+    <td><span class="swatch sev-${r.sev}"></span><code class="eid">${getComputedStyle(document.documentElement).getPropertyValue("--sev-"+r.sev).trim()||""}</code></td>
+    <td><button class="pill-btn">編輯</button></td></tr>`).join("");
+  $("#p3rows").innerHTML=ALERT_RULES.map(r=>`
+    <tr><td><span class="sev-chip sev-${r.sev}">${SEV[r.sev].label}</span></td>
+    <td><code class="eid">${esc(r.svc)}</code></td><td>${esc(r.tgt)}</td>
+    <td><code class="eid">${esc(r.data)}</code></td>
+    <td><div class="switch-mock ${r.on?"":"off"}" style="cursor:pointer" onclick="this.classList.toggle('off')"></div></td>
+    <td><button class="pill-btn">測試呼叫</button></td></tr>`).join("");
+  $("#p4groups").innerHTML=GROUPS.map(gr=>{
+    const members=ORDER.map(dev).filter(d=>d.group===gr);
+    return `<div class="flow-form" style="margin-top:10px"><h4>🏷️ ${esc(gr)} <span style="font-weight:400;color:var(--muted);font-size:12px">(${members.length} 台)</span>
+      <button class="pill-btn danger" style="float:right">刪除群組</button></h4>
+      ${members.map(d=>`<div class="form-row"><label style="width:auto;min-width:150px">${d.icon} ${esc(d.name)}</label>
+        <div class="switch-mock" style="cursor:pointer" onclick="this.classList.toggle('off')"></div>
+        <span style="font-size:12px;color:var(--muted)">歸屬此群組</span></div>`).join("")}
+      <div class="form-row"><label style="width:auto">未歸屬裝置</label><span style="font-size:12px;color:var(--muted)">—</span></div>
+      </div>`;}).join("");
+  $("#p5rows").innerHTML=AUDIT.map(a=>`
+    <tr><td><code class="eid">${esc(a.t)}</code></td><td>${esc(a.d)}</td><td><code class="eid">${esc(a.e)}</code></td>
+    <td>${esc(a.from)} → <b>${esc(a.to)}</b></td><td><span class="sev-chip sev-${a.sev}">${SEV[a.sev].label}</span></td>
+    <td>${esc(a.act)}</td></tr>`).join("");
+}
+$("#sNav").querySelectorAll("button").forEach(b=>b.onclick=()=>{
+  $("#sNav").querySelectorAll("button").forEach(x=>x.classList.remove("active"));b.classList.add("active");
+  document.querySelectorAll(".s-panel").forEach(p=>p.classList.remove("active"));
+  $("#"+b.dataset.panel).classList.add("active");});
+
+/* ---------------- view switching & controls ---------------- */
+function renderCurrent(){
+  if(state.view==="a")renderA();
+  else if(state.view==="b")renderB();
+  else if(state.view==="c")renderC();
+}
+document.querySelectorAll(".ptab").forEach(t=>t.onclick=()=>{
+  document.querySelectorAll(".ptab").forEach(x=>x.classList.remove("active"));t.classList.add("active");
+  state.view=t.dataset.view;closeDrawer();
+  document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
+  $("#view-"+state.view).classList.add("active");
+  if(state.view==="s")renderSettings();else renderCurrent();});
+$("#themeTgl").onclick=()=>{document.body.classList.toggle("dark");
+  $("#themeTgl").textContent=document.body.classList.contains("dark")?"☀️ 淺色":"🌙 深色";};
+$("#widthRange").oninput=e=>{const w=e.target.value+"px";$("#widthVal").textContent=w;
+  ["stage-a","stage-b","stage-c"].forEach(id=>$("#"+id).style.maxWidth=w);};
+$("#reorderA").onclick=()=>{state.reorder=!state.reorder;$("#reorderA").classList.toggle("on",state.reorder);
+  $("#reorderA").textContent=state.reorder?"✥ 完成排列":"✥ 排列模式";renderA();};
+$("#reorderB").onclick=()=>{state.reorder=!state.reorder;$("#reorderB").classList.toggle("on",state.reorder);
+  $("#reorderB").textContent=state.reorder?"✥ 完成排列":"✥ 排列模式";renderB();};
+$("#densityTgl").onclick=()=>{state.density=!state.density;$("#densityTgl").classList.toggle("on",state.density);renderB();};
+
+renderA();renderSettings();
+</script>
+</body>
+</html>
