@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.1";
+const CARD_VERSION = "0.8.2";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -418,6 +418,29 @@ function slotDisplay(slot, lang) {
   return { text: String(slot.value) + withUnit, cls: "value" };
 }
 
+// Proposal E dev-card helpers: a short mode tag (狀態 / 屬性:xxx / 僅名稱) and
+// a compact "updated" timestamp for the card footer.
+function modeTag(slot, lang) {
+  const text = UI_TEXT[lang] || UI_TEXT.zh;
+  if (!slot || typeof slot !== "object") return "";
+  if (slot.mode === "name_only") return text.modeNameOnly;
+  if (slot.mode === "attribute") {
+    return slot.attribute ? `${text.modeAttribute}:${slot.attribute}` : text.modeAttribute;
+  }
+  return text.modeState;
+}
+
+function formatUpdated(iso) {
+  if (!iso || typeof iso !== "string") return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return time;
+  return `${d.getMonth() + 1}/${d.getDate()} ${time}`;
+}
+
 const STYLES = `
 :host { display: block; }
 .shell { color: var(--primary-text-color, #1c1c1e); }
@@ -508,18 +531,44 @@ const STYLES = `
 .card-name { font-weight: 600; overflow-wrap: anywhere; }
 .card-device, .card-entity { font-size: .8em; color: var(--secondary-text-color, #616161);
   overflow-wrap: anywhere; }
-.card-value { font-size: 1.35em; font-weight: 600; overflow-wrap: anywhere; }
-.card-value.unavailable { color: var(--error-color, #db4437); font-size: 1em; }
-.card-value.missing, .card-value.unknown { color: var(--secondary-text-color, #616161); font-size: 1em; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.chip { display: inline-flex; gap: 4px; align-items: baseline; max-width: 100%;
-  min-width: 0; padding: 1px 8px; border-radius: 999px; font-size: .78em;
-  border: 1px solid var(--divider-color, rgba(0,0,0,.12));
-  color: var(--secondary-text-color, #555); }
-.chip-name { overflow-wrap: anywhere; min-width: 0; }
-.chip-value { color: var(--primary-text-color, #1c1c1e); font-weight: 600;
-  overflow-wrap: anywhere; min-width: 0; }
-.chip.unavailable .chip-value { color: var(--error-color, #db4437); }
+/* Proposal E dev-card: head (name + group·entity capsule) + big rep value/unit
+   + rep-entity line + label list rows (dot/name/value/mode tag) + footer. */
+.dev-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dev-headtext { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.dev-name { font-weight: 600; font-size: .98em; line-height: 1.2; overflow-wrap: anywhere; }
+.dev-group { font-size: .74em; color: var(--secondary-text-color, #616161); min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-tag { font-family: var(--code-font-family, monospace); font-size: .95em; }
+.dev-head .sev-chip { margin-left: auto; flex: 0 0 auto; }
+.dev-rep { display: flex; align-items: baseline; gap: 4px; margin: 6px 0 2px; min-width: 0; }
+.rep-value { font-size: 1.7em; font-weight: 700; line-height: 1; overflow-wrap: anywhere; min-width: 0; }
+.rep-value.unavailable { color: var(--error-color, #db4437); font-size: 1em; }
+.rep-value.missing, .rep-value.unknown { color: var(--secondary-text-color, #616161); font-size: 1em; }
+.rep-unit { font-size: .82em; font-weight: 500; color: var(--secondary-text-color, #616161); }
+.rep-entity { font-size: .74em; color: var(--secondary-text-color, #616161); overflow-wrap: anywhere; }
+.dev-labels { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; min-width: 0;
+  border-top: 1px dashed var(--divider-color, rgba(0,0,0,.12)); padding-top: 8px; }
+.dev-label { display: flex; align-items: center; gap: 7px; font-size: .8em; min-width: 0; }
+.l-name { color: var(--primary-text-color, #1c1c1e); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; max-width: 46%; min-width: 0; }
+.l-val { margin-left: auto; font-weight: 600; white-space: nowrap; color: var(--primary-text-color, #1c1c1e);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.l-val.unavailable { color: var(--error-color, #db4437); }
+.l-val.missing, .l-val.unknown { color: var(--secondary-text-color, #616161); font-weight: 400; }
+.l-mode { font-size: .9em; color: var(--secondary-text-color, #616161); flex: 0 0 auto;
+  border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 6px;
+  padding: 0 5px; white-space: nowrap; }
+.dev-foot { display: flex; gap: 10px; align-items: center; margin-top: 8px; font-size: .74em;
+  color: var(--secondary-text-color, #616161); min-width: 0;
+  border-top: 1px solid var(--divider-color, rgba(0,0,0,.12)); padding-top: 6px; }
+.foot-alert { color: var(--warning-color, #e68a00); font-weight: 600; white-space: nowrap; }
+.foot-count { margin-left: auto; white-space: nowrap; }
+/* Proposal E kpi-strip: tinted container + pill chips + vertical separators */
+.kpi-row { background: var(--secondary-background-color, rgba(0,0,0,.03));
+  border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 10px; padding: 8px 10px; }
+.kpi-sep { width: 1px; height: 20px; margin: 0 2px; flex: 0 0 auto; align-self: center;
+  background: var(--divider-color, rgba(0,0,0,.12)); }
+.kpi-total b { color: var(--primary-color, #03a9f4); }
 .state { padding: 24px 8px; text-align: center; color: var(--secondary-text-color, #616161); }
 .state button { margin-top: 10px; padding: 6px 14px; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--divider-color, rgba(0,0,0,.12));
@@ -898,19 +947,12 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     const shown = filtered
       ? this._recountDevices(this._visibleDevices(center))
       : counts;
-    const chip = (label, value, extra) =>
-      `<span class="kpi${extra ? " " + extra : ""}"><b>${escapeHtml(value)}</b> ${escapeHtml(label)}</span>`;
-    const invalid = Number(counts.invalid || 0);
-    // M5: 🔔 active-alert count (docs/02 §2 — devices with active alert
-    // actions; the click-to-filter interaction lands with the M7 filters).
     const alertCount = Number(shown.alerts || 0);
     const text = UI_TEXT[this._lang()] || UI_TEXT.zh;
-    // M3: per-level device counts (docs/02 §2/§6 — KPI counts use the same
-    // canonical palette; only non-zero levels are shown, fixed order).
-    // M7: the chips are buttons — clicking toggles the level filter
-    // (docs/02 §2: 點擊 = 篩選該等級,再點取消); 🔔 toggles the alert-only
-    // view. The count BASELINE stays group+search only (§2: counts are not
-    // affected by level/alert filters).
+    // Proposal E kpi-strip: 總裝置 | separator | per-level counts | separator |
+    // 🔔 active alerts. Only non-zero levels show (fixed order); the level and
+    // alert chips are buttons — clicking toggles that filter (docs/02 §2). The
+    // count BASELINE stays group+search only (counts ignore level/alert filters).
     const severity =
       shown.severity && typeof shown.severity === "object" ? shown.severity : null;
     const names = SEVERITY_NAMES[this._lang()] || SEVERITY_NAMES.en;
@@ -926,59 +968,109 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
         }
       }
     }
+    const totalChip =
+      `<span class="kpi kpi-total"><b>${escapeHtml(Number(shown.devices || 0))}</b> ${escapeHtml(text.kpiDevices)}</span>`;
+    const alertChip =
+      alertCount > 0
+        ? `<button type="button" class="kpi kpi-chip kpi-alert${this._alertFilter ? " active" : ""}" data-alerts="1">🔔 <b>${escapeHtml(alertCount)}</b> ${escapeHtml(text.kpiAlerts)}</button>`
+        : "";
     return (
       '<div class="kpi-row" id="kpi-row">' +
-      chip(text.kpiDevices, Number(shown.devices || 0)) +
-      chip(text.kpiLabels, Number(shown.labels || 0)) +
-      chip(text.kpiEntities, Number(shown.entities || 0)) +
-      (invalid > 0 ? chip(text.kpiInvalid, invalid, "kpi-invalid") : "") +
-      severityChips +
-      (alertCount > 0
-        ? `<button type="button" class="kpi kpi-chip kpi-alert${this._alertFilter ? " active" : ""}" data-alerts="1">🔔 <b>${escapeHtml(alertCount)}</b> ${escapeHtml(text.kpiAlerts)}</button>`
+      totalChip +
+      (severityChips
+        ? '<span class="kpi-sep" aria-hidden="true"></span>' + severityChips
         : "") +
+      (alertChip ? '<span class="kpi-sep" aria-hidden="true"></span>' + alertChip : "") +
       "</div>"
     );
   }
 
   _deviceCardHtml(device) {
-    const rep = slotDisplay(device.rep, this._lang());
-    const available = Boolean(device.rep && device.rep.available);
     const lang = this._lang();
-    const sev = severityView(device.severity, lang);
-    // Severity lands on the sub-card top edge + level chip + rep value and
-    // the label dots (docs/02 §6 套用地點). Payload colors pass safeColor;
-    // without severity the M2 availability dot is the fallback.
-    const edgeStyle = sev.color ? ` style="border-top: 3px solid ${sev.color}"` : "";
-    const headDot = sev.color
-      ? `<span class="dot" style="background:${sev.color}" aria-hidden="true"></span>`
-      : `<span class="dot ${available ? "dot-ok" : "dot-bad"}" aria-hidden="true"></span>`;
-    const sevChip = sev.level
-      ? `<span class="sev-chip">${escapeHtml(sev.name)}</span>`
-      : "";
-    const valueStyle = sev.color ? ` style="color:${sev.color}"` : "";
     const text = UI_TEXT[lang] || UI_TEXT.zh;
+    const available = Boolean(device.rep && device.rep.available);
+    const sev = severityView(device.severity, lang);
+    // Proposal E dev-card: severity lands on the top edge + level chip + rep
+    // value color + label dots (docs/02 §6 套用地點). Payload colors pass
+    // safeColor; without severity the M2 availability dot is the fallback.
+    const edgeStyle = sev.color ? ` style="border-top: 3px solid ${sev.color}"` : "";
     const dragAttrs = this._arrange ? ' draggable="true"' : "";
     const handle = this._arrange
       ? `<span class="drag-handle" aria-hidden="true">${text.handle}</span>`
       : "";
+    const headDot = sev.color
+      ? `<span class="dot" style="background:${sev.color}" aria-hidden="true"></span>`
+      : `<span class="dot ${available ? "dot-ok" : "dot-bad"}" aria-hidden="true"></span>`;
+    const sevChip = sev.level
+      ? `<span class="sev-chip"${sev.color ? ` style="background:${sev.color};border-color:${sev.color};color:#fff"` : ""}>${escapeHtml(sev.name)}</span>`
+      : "";
+    const name = device.name || device.device_id || "Device";
+    const repSlot = device.rep && typeof device.rep === "object" ? device.rep : null;
+    const repView = slotDisplay(repSlot, lang);
+    // Split the representative reading into value + unit so the unit renders
+    // smaller than the value (proposal E dev-rep / rep-value / rep-unit).
+    let bigText = repView.text;
+    let unitText = "";
+    if (
+      repSlot &&
+      repSlot.available &&
+      repSlot.mode !== "name_only" &&
+      repSlot.value !== null &&
+      repSlot.value !== undefined
+    ) {
+      bigText = String(repSlot.value);
+      unitText =
+        repSlot.mode === "state" && typeof repSlot.unit === "string" ? repSlot.unit : "";
+    }
+    const valueStyle = sev.color ? ` style="color:${sev.color}"` : "";
+    const groupName = (device.group && device.group.name) || "";
+    const repEntity = (repSlot && repSlot.entity_id) || "";
+    const groupLine = groupName
+      ? `${escapeHtml(groupName)} · <span class="group-tag">${escapeHtml(repEntity)}</span>`
+      : repEntity
+        ? `<span class="group-tag">${escapeHtml(repEntity)}</span>`
+        : "";
+    const repEntityLine = [
+      (repSlot && (repSlot.entity_name || repSlot.entity_id)) || "",
+      modeTag(repSlot, lang),
+    ]
+      .filter(Boolean)
+      .join(" · ");
     const labels = Array.isArray(device.labels) ? device.labels : [];
-    const chips = labels
+    const labelRows = labels
       .map((label) => {
-        const display = slotDisplay(label, this._lang());
+        const display = slotDisplay(label, lang);
         const labelSev = severityView(label.severity, lang);
         const dot = labelSev.color
           ? `<span class="dot" style="background:${labelSev.color}" aria-hidden="true"></span>`
           : "";
+        // name_only already shows its name in l-name — don't repeat it as value.
+        let lVal = display.text;
+        if (label && label.mode === "name_only" && label.available) lVal = "";
         return (
-          `<span class="chip ${display.cls}">` +
+          `<span class="dev-label">` +
           dot +
-          `<span class="chip-name">${escapeHtml(label.entity_name || label.entity_id)}</span>` +
-          `<span class="chip-value">${escapeHtml(display.text)}</span>` +
+          `<span class="l-name" title="${escapeHtml(label.entity_id || "")}">${escapeHtml(label.entity_name || label.entity_id)}</span>` +
+          `<span class="l-val ${display.cls}">${escapeHtml(lVal)}</span>` +
+          `<span class="l-mode">${escapeHtml(modeTag(label, lang))}</span>` +
           "</span>"
         );
       })
       .join("");
-    const name = device.name || device.device_id || "Device";
+    // Footer: updated time + active alerts + label count (proposal E dev-foot).
+    const updated = formatUpdated(repSlot && repSlot.last_changed);
+    const alertCount =
+      device.alerts && typeof device.alerts === "object"
+        ? Number(device.alerts.active || 0)
+        : 0;
+    const footUpdated = updated
+      ? `<span>${escapeHtml(text.drawerUpdated)} ${escapeHtml(updated)}</span>`
+      : "";
+    const footAlert =
+      alertCount > 0
+        ? `<span class="foot-alert">🔔 ${escapeHtml(alertCount)} ${escapeHtml(text.kpiAlerts)}</span>`
+        : "";
+    const footCount = `<span class="foot-count">${labels.length} ${escapeHtml(text.labels)}</span>`;
     return (
       `<button type="button" class="device-card${available ? "" : " is-unavailable"}"` +
       edgeStyle +
@@ -986,17 +1078,21 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       ` data-subentry-id="${escapeHtml(device.subentry_id)}"` +
       ` data-device-id="${escapeHtml(device.device_id)}"` +
       ` aria-label="${escapeHtml(name)}">` +
-      '<span class="card-head">' +
+      '<span class="dev-head">' +
       handle +
       headDot +
-      `<span class="card-name">${escapeHtml(name)}</span>` +
+      '<span class="dev-headtext">' +
+      `<span class="dev-name">${escapeHtml(name)}</span>` +
+      (groupLine ? `<span class="dev-group">${groupLine}</span>` : "") +
+      "</span>" +
       sevChip +
       "</span>" +
-      (device.device_name
-        ? `<span class="card-device">${escapeHtml(device.device_name)}</span>`
-        : "") +
-      `<span class="card-value ${rep.cls}"${valueStyle}>${escapeHtml(rep.text)}</span>` +
-      (chips ? `<span class="chips">${chips}</span>` : "") +
+      `<span class="dev-rep"><span class="rep-value ${repView.cls}"${valueStyle}>${escapeHtml(bigText)}</span>` +
+      (unitText ? `<span class="rep-unit">${escapeHtml(unitText)}</span>` : "") +
+      "</span>" +
+      (repEntityLine ? `<span class="rep-entity">${escapeHtml(repEntityLine)}</span>` : "") +
+      (labelRows ? `<span class="dev-labels">${labelRows}</span>` : "") +
+      `<span class="dev-foot">${footUpdated}${footAlert}${footCount}</span>` +
       "</button>"
     );
   }
@@ -1290,13 +1386,13 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       '<div class="head"><div class="head-text">' +
       `<h2 class="title">${escapeHtml(title)}</h2>` +
       (center ? `<div class="count-line">${escapeHtml(countText)}</div>` : "") +
-      (center ? this._kpiHtml(center) : "") +
       "</div>" +
       '<div class="head-tools">' +
       modeButton +
       arrangeButton +
       `<button type="button" class="icon-btn" id="open-settings" aria-label="${escapeHtml(text.settingsAria)}">⚙</button>` +
       "</div></div>" +
+      (center ? this._kpiHtml(center) : "") +
       (centers.length ? `<div class="filters">${this._groupChipsHtml(center)}<input id="filter-input" type="search" placeholder="${escapeHtml(text.filterPlaceholder)}" aria-label="${escapeHtml(text.filterAria)}">${centerSelect}</div>` : "") +
       content +
       this._drawerHtml(center, devices) +

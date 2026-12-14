@@ -110,12 +110,12 @@ test("hass triggers debounced snapshot fetch and renders KPI + device cards", as
   assert.equal(hass.calls[0].type, "uninus_device_monitor_center/snapshot");
   const html = card.shadowRoot.innerHTML;
   assert.match(html, /<b>3<\/b> 監控裝置/);
-  assert.match(html, /<b>3<\/b> 子標籤/);
+  assert.match(html, /kpi-total/);
   assert.equal(card.shadowRoot.querySelectorAll(".device-card").length, 3);
   assert.match(html, /水桶 1/);
-  assert.match(html, /UM-R2001A_1/);
-  assert.match(html, /標籤 1/); // label chip name
-  assert.match(html, />88</); // label chip value
+  assert.match(html, /sensor\.a1/);
+  assert.match(html, /標籤 1/); // label row name
+  assert.match(html, />88</); // label row value
 });
 
 test("entry_id config narrows the feed request", async () => {
@@ -330,9 +330,9 @@ test("severity lands on sub-card edge, level chip, rep value, label dot, KPI and
   assert.match(html, /border-top: 3px solid #ef6c00/);
   assert.match(html, /class="dot" style="background:#ef6c00"/);
   // level chip uses the i18n name (fixture hass has no language → en)
-  assert.match(html, /sev-chip">警告</);
+  assert.match(html, /sev-chip[^>]*>警告</);
   // rep value colored
-  assert.match(html, /card-value value" style="color:#ef6c00/);
+  assert.match(html, /rep-value value" style="color:#ef6c00/);
   // label chip dot uses the label's own severity color
   assert.match(html, /class="dot" style="background:#0288d1"/);
   // KPI severity breakdown chip (non-zero levels only)
@@ -383,14 +383,14 @@ test("severity names follow the hass language", async () => {
   const hass = {calls: [], language: "zh-TW", callWS: async () => snapshot};
   card.hass = hass;
   await settle();
-  assert.match(card.shadowRoot.innerHTML, /sev-chip">嚴重</);
+  assert.match(card.shadowRoot.innerHTML, /sev-chip[^>]*>嚴重</);
   assert.match(card.shadowRoot.innerHTML, /<b>1<\/b> 嚴重/);
   const hassEn = {calls: [], language: "en", callWS: async () => snapshot};
   const card2 = new Card();
   card2.setConfig({});
   card2.hass = hassEn;
   await settle();
-  assert.match(card2.shadowRoot.innerHTML, /sev-chip">Critical</);
+  assert.match(card2.shadowRoot.innerHTML, /sev-chip[^>]*>Critical</);
 });
 
 // -- M4: heat-tile wall + arrange mode (docs/02 §1/§4/§8) --------------------
@@ -501,9 +501,10 @@ test("state values render with their unit; attribute-mode values never do", asyn
   card.hass = makeHass(snapshot);
   await settle();
   const html = card.shadowRoot.innerHTML;
-  assert.match(html, /card-value value">on %</);
-  assert.doesNotMatch(html, /chip-value">88 V</);
-  assert.match(html, /chip-value">88</);
+  assert.match(html, /rep-value value"[^>]*>on</);
+  assert.match(html, /rep-unit">%</);
+  assert.doesNotMatch(html, />88 V</);
+  assert.match(html, /l-val[^>]*>88</);
 });
 
 // -- M5: alert surfaces (docs/02 §2 🔔 KPI chip, §5.4 drawer section) --------
