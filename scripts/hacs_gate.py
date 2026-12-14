@@ -28,7 +28,6 @@ import hashlib
 import json
 import pathlib
 import subprocess
-import sys
 import tarfile
 import time
 import urllib.error
