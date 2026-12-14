@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.0";
+const CARD_VERSION = "0.8.1";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -563,7 +563,7 @@ const STYLES = `
 .set-nav.active { background: var(--primary-color, #03a9f4); color: #fff; font-weight: 600; }
 .set-hint { margin-top: auto; padding: 10px 12px; font-size: .78em; line-height: 1.5;
   color: var(--secondary-text-color, #616161); border-top: 1px solid var(--divider-color, rgba(0,0,0,.12)); }
-.set-content { flex: 1 1 auto; padding: 14px 18px; overflow-y: auto; min-width: 0; }
+.set-content { flex: 1 1 auto; padding: 14px 18px; overflow: auto; min-width: 0; }
 .set-h3 { margin: 0 0 4px; font-size: 1.05em; }
 .set-desc { margin: 0 0 12px; font-size: .85em; line-height: 1.5; color: var(--secondary-text-color, #616161); }
 .set-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
@@ -571,7 +571,8 @@ const STYLES = `
 .set-table { width: 100%; border-collapse: collapse; font-size: .9em; }
 .set-table th { text-align: left; padding: 7px 8px; font-size: .82em; font-weight: 600;
   color: var(--secondary-text-color, #616161); border-bottom: 1px solid var(--divider-color, rgba(0,0,0,.12)); white-space: nowrap; }
-.set-table td { padding: 7px 8px; border-bottom: 1px solid var(--divider-color, rgba(0,0,0,.06)); vertical-align: middle; }
+.set-table td { padding: 7px 8px; border-bottom: 1px solid var(--divider-color, rgba(0,0,0,.06)); vertical-align: middle; white-space: nowrap; }
+.set-table td.set-wrap { white-space: normal; overflow-wrap: anywhere; }
 .set-table tr:hover td { background: rgba(0,0,0,.03); }
 .set-empty { text-align: center; color: var(--secondary-text-color, #616161); padding: 16px; }
 .set-strong { font-weight: 600; }
@@ -580,7 +581,7 @@ const STYLES = `
 .set-actions { white-space: nowrap; }
 .set-actions .pill-btn { margin: 0 4px 2px 0; }
 .set-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
-.set-sevchip { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: .82em; color: #fff; }
+.set-sevchip { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: .82em; color: #fff; white-space: nowrap; }
 .set-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: middle;
   border: 1px solid var(--divider-color, rgba(0,0,0,.2)); }
 .set-on { color: var(--success-color, #43a047); }
@@ -1584,7 +1585,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
         `<td><span class="set-dot" data-sev="${escapeHtml(level)}" title="${escapeHtml(sev[level] || level)}"></span></td>` +
         `<td class="set-strong">${escapeHtml(device.name || device.subentry_id)}</td>` +
         `<td>${escapeHtml(group)}</td>` +
-        `<td class="set-mono">${escapeHtml(rep)}</td>` +
+        `<td class="set-mono set-wrap" title="${escapeHtml(rep)}">${escapeHtml(rep)}</td>` +
         `<td>${labelCount}</td>` +
         `<td><span class="set-sevchip" data-sev="${escapeHtml(level)}">${escapeHtml(sev[level] || level)}</span></td>` +
         `<td class="set-actions">` +
@@ -1909,8 +1910,8 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
         `<tr>` +
         `<td class="set-mono">${escapeHtml(String(row.ts || "").slice(5, 16))}</td>` +
         `<td>${escapeHtml(deviceName)}</td>` +
-        `<td class="set-mono">${escapeHtml(row.entity_id || "?")}</td>` +
-        `<td class="set-mono">${escapeHtml(change)}</td>` +
+        `<td class="set-mono set-wrap">${escapeHtml(row.entity_id || "?")}</td>` +
+        `<td class="set-mono set-wrap">${escapeHtml(change)}</td>` +
         `<td><span class="set-sevchip" data-sev="${escapeHtml(level)}">${escapeHtml(sev[level] || level)}</span></td>` +
         `<td class="set-mono">${escapeHtml(row.action || row.source || "—")}</td>` +
         `</tr>`
