@@ -62,6 +62,8 @@ export_audit:
       required: false
       example: 90
       selector:
-        integer:
+        number:
           min: 1
           max: 3650
+          step: 1
+          mode: box

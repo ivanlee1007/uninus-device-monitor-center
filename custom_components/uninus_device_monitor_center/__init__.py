@@ -17,6 +17,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN
 from .runtime import CenterRuntime
@@ -24,6 +25,8 @@ from .runtime import CenterRuntime
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
+# Config-entry-only integration (hassfest CONFIG_SCHEMA check).
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 CARD_RESOURCE_PATH = f"/{DOMAIN}/uninus-device-monitor-center-card.js"
 
 

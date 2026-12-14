@@ -3,10 +3,11 @@
   "name": "UNiNUS Device Monitoring Center",
   "codeowners": ["@ivanlee1007"],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": ["http", "websocket_api"],
+  "after_dependencies": ["lovelace"],
   "documentation": "https://github.com/ivanlee1007/uninus-device-monitor-center",
   "integration_type": "service",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/ivanlee1007/uninus-device-monitor-center/issues",
-  "version": "0.7.0"
+  "version": "0.7.1"
 }
