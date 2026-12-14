@@ -5,12 +5,21 @@ from __future__ import annotations
 DOMAIN = "uninus_device_monitor_center"
 SUBENTRY_TYPE_DEVICE = "device"
 
+# Version contract: manifest.json version == pyproject version == CARD_VERSION
+# == the card JS ``CARD_VERSION`` constant (tests/test_version_contract.py).
+CARD_VERSION = "0.2.0"
+
 DEFAULT_CENTER_NAME = "UNiNUS Device Monitoring Center"
 DEFAULT_DEVICE_TITLE_FALLBACK = "Device"
 MAX_NAME_LENGTH = 120
 MAX_DEVICE_ID_LENGTH = 64
 SCHEMA_VERSION = 1
 SUMMARY_UNIQUE_SUFFIX = "summary"
+
+# Snapshot WebSocket feed (docs/03 §3.4): bounded scalars only.
+WS_TYPE_SNAPSHOT = f"{DOMAIN}/snapshot"
+SNAPSHOT_VALUE_MAX_CHARS = 200
+SNAPSHOT_TEXT_MAX_CHARS = 160
 
 # Representative entity / label display modes (docs/02 §7).
 DISPLAY_MODES = ("state", "attribute", "name_only")

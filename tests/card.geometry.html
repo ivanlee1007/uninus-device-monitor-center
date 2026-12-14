@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    html, body { margin: 0; min-width: 0; }
+    #mount { display: block; min-width: 0; }
+    uninus-device-monitor-center-card { display: block; width: 100%; min-width: 0; }
+  </style>
+</head>
+<body>
+  <main id="mount"></main>
+  <script src="../custom_components/uninus_device_monitor_center/www/uninus-device-monitor-center-card.js"></script>
+  <script>
+    (async () => {
+      const publish = (obj) => document.documentElement.setAttribute(
+        "data-geometry", btoa(unescape(encodeURIComponent(JSON.stringify(obj)))));
+      const fail = (err) => document.documentElement.setAttribute(
+        "data-failure", String((err && err.stack) || err).slice(0, 500));
+      try {
+        const params = new URLSearchParams(location.search);
+        const cardWidth = Number(params.get("cardWidth") || "1200");
+        const mount = document.getElementById("mount");
+        // >=500px: mount fills the document width (scrollbar-aware, the old
+        // repo's convention); <500px: fixed card-width profile inside the
+        // headless browser's minimum viewport.
+        mount.style.width = cardWidth >= 500 ? "100%" : cardWidth + "px";
+
+        const long = (prefix, times) => prefix + "x".repeat(times);
+        const devices = [];
+        for (let index = 1; index <= 50; index += 1) {
+          const adversarial = index === 1 || index === 25;
+          devices.push({
+            subentry_id: "sub-" + index,
+            name: adversarial ? long("水桶-adversarial-", 240) : "水桶 " + index,
+            device_id: "dev-" + index,
+            device_name: adversarial ? long("UM-R2001A-device-", 240) : "UM-R2001A_" + index,
+            manufacturer: adversarial ? long("mf-", 240) : "UNiNUS",
+            model: "R2",
+            rep: {
+              entity_id: adversarial ? long("sensor.adversarial-", 200) : "sensor.a" + index,
+              entity_name: adversarial ? long("entity-name-", 240) : "感測器 " + index,
+              mode: "state",
+              attribute: null,
+              value: adversarial ? long("value-", 500) : "on",
+              available: index % 7 !== 0,
+              last_changed: "2026-12-14T08:00:00+08:00",
+            },
+            labels: [1, 2].map((slot) => ({
+              entity_id: adversarial ? long("sensor.label-" + slot + "-", 200) : "sensor.b" + index + "_" + slot,
+              entity_name: adversarial ? long("label-name-" + slot + "-", 240) : "標籤 " + index + "-" + slot,
+              mode: "attribute",
+              attribute: "battery",
+              value: adversarial ? long("v-", 500) : 80 + slot,
+              available: true,
+              last_changed: "2026-12-14T08:05:00+08:00",
+            })),
+          });
+        }
+        // Injection fixtures: escaped text must survive rendering as text.
+        devices[1].name = '<img src=x onerror="window.__geomXss=1">';
+        devices[1].device_name = '"><script>window.__geomXss=2<\/script>';
+
+        const counts = { devices: 50, labels: 100, entities: 150, invalid: 0 };
+        const snapshot = {
+          schema_version: 1,
+          generated_at: "2026-12-14T08:30:00+08:00",
+          centers: [{ entry_id: "entry-1", title: "幾何測試中心", counts, devices }],
+          totals: { ...counts },
+        };
+        const card = document.createElement("uninus-device-monitor-center-card");
+        mount.appendChild(card);
+        card.setConfig({});
+        let wsCalls = 0;
+        card.hass = {
+          callWS: () => { wsCalls += 1; return Promise.resolve(snapshot); },
+        };
+
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        await wait(700); // debounce + fetch + render (virtual time fast-forwards)
+        const grid = card.shadowRoot.querySelector("#device-grid");
+        if (!grid) throw new Error("grid did not render");
+        grid.querySelector(".device-card").click(); // open the drawer
+        await wait(50);
+        const drawer = card.shadowRoot.querySelector("#drawer");
+        const shell = card.shadowRoot.querySelector(".shell");
+        const overflowOf = (el) => (el ? el.scrollWidth - el.clientWidth : null);
+        const shadowHtml = card.shadowRoot.innerHTML;
+        publish({
+          cardWidth: card.getBoundingClientRect().width,
+          mountWidth: mount.clientWidth,
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          documentClientWidth: document.documentElement.clientWidth,
+          deviceCards: grid.querySelectorAll(".device-card").length,
+          shellMode: shell ? shell.dataset.mode : null,
+          wsCalls,
+          overflow: {
+            document: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            body: document.body.scrollWidth - document.body.clientWidth,
+            shell: overflowOf(shell),
+            grid: overflowOf(grid),
+            drawer: drawer ? drawer.getBoundingClientRect().width : null,
+            drawerOverflow: overflowOf(drawer),
+          },
+          injection: {
+            // Markup-level checks: the DOM serializer re-escapes < > & in
+            // text nodes but leaves " alone, so a raw onerror=" substring
+            // inside escaped TEXT is inert (xssFlag proves no execution).
+            // The gate is: no raw tags, escaped text present, no flag set.
+            rawImg: shadowHtml.includes("<img src=x"),
+            rawScript: /<script/i.test(shadowHtml),
+            rawIframe: /<iframe/i.test(shadowHtml),
+            escapedImg: shadowHtml.includes("&lt;img src=x"),
+            xssFlag: window.__geomXss || null,
+          },
+        });
+      } catch (err) {
+        fail(err);
+      }
+    })();
+  </script>
+</body>
+</html>

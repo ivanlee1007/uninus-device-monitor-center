@@ -95,9 +95,11 @@ uninus-device-monitor-center/
 
 ## 4. 卡片實作(www/uninus-device-monitor-center-card.js)
 
-- Lit custom element `uninus-device-monitor-center-card`;顯示模式由內部 shell 的 `data-mode` 屬性驅動
+- 原生 custom element(`HTMLElement` + shadow DOM、無 bundler;與舊 repo 卡片同構,沿用其
+  contract/geometry 測試基礎設施。M1 文件原列「Lit」為名義框架,M2 落地時同步於此)的
+  `uninus-device-monitor-center-card`;顯示模式由內部 shell 的 `data-mode` 屬性驅動
   (不用 `:host[...]` 屬性選擇器);`setConfig` 每 class 一次、每次 call 重渲染、未知值 fallback 預設。
-- 資料來源:後端 snapshot WS(非直接掃 hass.states 全部);状態更新即時重渲染。
+- 資料來源:後端 snapshot WS(非直接掃 hass.states 全部);狀態更新即時重渲染。
 - 版面:兩模式共用 KPI 表頭 + 篩選列;grid/tiles 皆 `repeat(auto-fill, minmax(...))` 以**卡片自身維度**響應
   (ResizeObserver);抽屜 `min(430px, 94vw)`,對齊 ha-dialog 設計規範;所有算繪值跳脱。
 - 排列模式:拖曳把手 + 虛線外框;放開 → 呼叫 `set_display_order` service(後端持久化);排列模式抑制抽屜點擊。

@@ -56,3 +56,27 @@ jobs:
         run: |
           mkdir -p "$TMPDIR"
           python -m unittest discover -s tests -v
+
+  card:
+    name: Card (node contract + Chrome geometry)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Locate Chrome
+        id: chrome
+        run: |
+          chrome_path="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
+          test -n "$chrome_path"
+          echo "path=$chrome_path" >> "$GITHUB_OUTPUT"
+      - name: Card JS syntax
+        run: node --check custom_components/uninus_device_monitor_center/www/uninus-device-monitor-center-card.js
+      - name: Card contract tests (fake DOM)
+        run: node --test tests/card.test.cjs
+      - name: Card browser geometry tests (fail closed)
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.path }}
+          REQUIRE_BROWSER: "1"
+        run: node --test tests/card.geometry.test.cjs

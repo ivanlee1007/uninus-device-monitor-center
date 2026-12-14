@@ -1,0 +1,292 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { installHarness } = require("./card-harness.cjs");
+
+const settle = (ms = 320) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function makeDevice(index, over = {}) {
+  return {
+    subentry_id: `sub-${index}`,
+    name: `水桶 ${index}`,
+    device_id: `dev-${index}`,
+    device_name: `UM-R2001A_${index}`,
+    manufacturer: "UNiNUS",
+    model: "R2",
+    rep: {
+      entity_id: `sensor.a${index}`,
+      entity_name: `感測器 ${index}`,
+      mode: "state",
+      attribute: null,
+      value: "on",
+      available: true,
+      last_changed: "2026-12-14T08:00:00+08:00",
+    },
+    labels: [
+      {
+        entity_id: `sensor.b${index}`,
+        entity_name: `標籤 ${index}`,
+        mode: "attribute",
+        attribute: "battery",
+        value: 88,
+        available: true,
+        last_changed: "2026-12-14T08:05:00+08:00",
+      },
+    ],
+    ...over,
+  };
+}
+
+function makeSnapshot(devices, entryId = "entry-1", title = "中心 A") {
+  const counts = {
+    devices: devices.length,
+    labels: devices.reduce((total, device) => total + (device.labels || []).length, 0),
+    entities: devices.reduce((total, device) => {
+      const ids = [device.rep && device.rep.entity_id, ...(device.labels || []).map((label) => label.entity_id)];
+      return total + new Set(ids.filter(Boolean)).size;
+    }, 0),
+    invalid: 0,
+  };
+  return {
+    schema_version: 1,
+    generated_at: "2026-12-14T08:30:00+08:00",
+    centers: [{ entry_id: entryId, title, counts, devices }],
+    totals: { ...counts },
+  };
+}
+
+function makeHass(source) {
+  const calls = [];
+  return {
+    calls,
+    callWS(message) {
+      calls.push(message);
+      if (typeof source === "function") return source(message, calls.length);
+      if (source instanceof Error) return Promise.reject(source);
+      return Promise.resolve(source);
+    },
+  };
+}
+
+function newCard(config = {}) {
+  const { Card } = installHarness();
+  const card = new Card();
+  card.setConfig(config);
+  return card;
+}
+
+function shell(card) {
+  return card.shadowRoot.querySelector(".shell");
+}
+
+test("setConfig defaults render grid mode with fallback title", () => {
+  const card = newCard({});
+  assert.equal(shell(card).dataset.mode, "grid");
+  assert.match(card.shadowRoot.innerHTML, /UNiNUS 設備監控中心/);
+});
+
+test("unknown or future display modes fall back to grid (tiles lands in M4)", () => {
+  assert.equal(shell(newCard({ display_mode: "tiles" })).dataset.mode, "grid");
+  assert.equal(shell(newCard({ display_mode: "bogus" })).dataset.mode, "grid");
+  assert.equal(shell(newCard({ display_mode: "grid" })).dataset.mode, "grid");
+});
+
+test("hass triggers debounced snapshot fetch and renders KPI + device cards", async () => {
+  const card = newCard({});
+  const snapshot = makeSnapshot([makeDevice(1), makeDevice(2), makeDevice(3)]);
+  const hass = makeHass(snapshot);
+  card.hass = hass;
+  assert.equal(hass.calls.length, 0, "fetch must be debounced, not immediate");
+  await settle();
+  assert.equal(hass.calls.length, 1);
+  assert.equal(hass.calls[0].type, "uninus_device_monitor_center/snapshot");
+  const html = card.shadowRoot.innerHTML;
+  assert.match(html, /<b>3<\/b> 監控裝置/);
+  assert.match(html, /<b>3<\/b> 子標籤/);
+  assert.equal(card.shadowRoot.querySelectorAll(".device-card").length, 3);
+  assert.match(html, /水桶 1/);
+  assert.match(html, /UM-R2001A_1/);
+  assert.match(html, /標籤 1/); // label chip name
+  assert.match(html, />88</); // label chip value
+});
+
+test("entry_id config narrows the feed request", async () => {
+  const card = newCard({ entry_id: "entry-9" });
+  const hass = makeHass(makeSnapshot([makeDevice(1)]));
+  card.hass = hass;
+  await settle();
+  assert.equal(hass.calls[0].entry_id, "entry-9");
+});
+
+test("device card click opens the drawer with rep + labels; close hides it", async () => {
+  const card = newCard({});
+  card.hass = makeHass(makeSnapshot([makeDevice(1)]));
+  await settle();
+  const [button] = card.shadowRoot.querySelectorAll(".device-card");
+  assert.equal(button.dataset.subentryId, "sub-1");
+  button.click();
+  let html = card.shadowRoot.innerHTML;
+  assert.match(html, /id="drawer"/);
+  assert.match(html, /id="drawer-close"/);
+  assert.match(html, /id="drawer-backdrop"/);
+  assert.match(html, /sensor\.a1/); // representative entity in drawer
+  assert.match(html, /標籤 1/); // label detail in drawer
+  assert.match(html, /2026-12-14T08:05:00\+08:00/); // label timestamp
+  card.shadowRoot.querySelector("#drawer-close").click();
+  html = card.shadowRoot.innerHTML;
+  assert.doesNotMatch(html, /id="drawer"/);
+});
+
+test("filter input narrows device cards and restores focus + caret", async () => {
+  const card = newCard({});
+  card.hass = makeHass(makeSnapshot([makeDevice(1), makeDevice(2, { name: "水冷 B" })]));
+  await settle();
+  const filter = card.shadowRoot.querySelector("#filter-input");
+  assert.ok(filter);
+  filter.value = "水冷";
+  filter.fire("input");
+  const visible = card.shadowRoot.querySelectorAll(".device-card");
+  assert.equal(visible.length, 1);
+  assert.match(card.shadowRoot.innerHTML, /水冷 B/);
+  const next = card.shadowRoot.querySelector("#filter-input");
+  assert.equal(global.document.activeElement, next, "focus must survive re-render");
+  assert.deepEqual(next.caret, { start: 2, end: 2 }, "caret restored to end");
+  assert.equal(next.value, "水冷");
+});
+
+test("adversarial feed values are escaped, never injected as markup", async () => {
+  const card = newCard({});
+  const evil = makeDevice(1, {
+    name: '<img src=x onerror="window.__xss=1">',
+    device_name: '"><script>window.__xss=2</script>',
+  });
+  evil.rep.entity_name = "<b onmouseover=alert(1)>x</b>";
+  card.hass = makeHass(makeSnapshot([evil]));
+  await settle();
+  const html = card.shadowRoot.innerHTML;
+  assert.doesNotMatch(html, /<img src=x/i, "raw img tag leaked into markup");
+  assert.doesNotMatch(html, /<script/i, "raw script tag leaked into markup");
+  assert.doesNotMatch(html, /onerror="window\.__xss/i, "raw event handler leaked");
+  assert.match(html, /&lt;img src=x/, "escaped text must be present");
+  assert.equal(global.window.__xss, undefined);
+});
+
+test("feed errors render a retry state and retry refetches", async () => {
+  let fail = true;
+  const card = newCard({});
+  const hass = makeHass((message, count) => {
+    if (fail) return Promise.reject(new Error("WS 連線中斷"));
+    return Promise.resolve(makeSnapshot([makeDevice(4)]));
+  });
+  card.hass = hass;
+  await settle();
+  assert.match(card.shadowRoot.innerHTML, /監控資料無法讀取/);
+  const retry = card.shadowRoot.querySelector("#retry-feed");
+  assert.ok(retry, "retry button must exist");
+  fail = false;
+  retry.click();
+  await settle();
+  assert.equal(card.shadowRoot.querySelectorAll(".device-card").length, 1);
+  assert.match(card.shadowRoot.innerHTML, /水桶 4/);
+});
+
+test("empty states render guidance and the settings button navigates", async () => {
+  const { assigned } = installHarness();
+  // No centers at all → onboarding guidance.
+  const card = newCard({});
+  card.hass = makeHass({
+    schema_version: 1,
+    generated_at: "2026-12-14T08:30:00+08:00",
+    centers: [],
+    totals: { devices: 0, labels: 0, entities: 0, invalid: 0 },
+  });
+  await settle();
+  let html = card.shadowRoot.innerHTML;
+  assert.match(html, /id="state-noCenters"/);
+  assert.match(html, /尚未設定監控中心/);
+  let buttons = card.shadowRoot.querySelectorAll("#open-settings");
+  assert.ok(buttons.length >= 1);
+  buttons[0].click();
+  assert.deepEqual(assigned, ["/config/integrations"]);
+
+  // Center exists but has no devices → add-device guidance (settings stays reachable).
+  const other = newCard({});
+  other.hass = makeHass(makeSnapshot([], "entry-0"));
+  await settle();
+  html = other.shadowRoot.innerHTML;
+  assert.match(html, /id="state-noDevices"/);
+  assert.match(html, /尚未新增監視裝置/);
+  const stateButtons = other.shadowRoot.querySelectorAll("#state-open-settings");
+  assert.equal(stateButtons.length, 1, "prominent state settings button");
+  assert.ok(other.shadowRoot.querySelectorAll("#open-settings").length >= 1, "head settings button");
+  stateButtons[0].click();
+  assert.deepEqual(assigned, ["/config/integrations", "/config/integrations"]);
+});
+
+test("fifty devices all render as sub-cards", async () => {
+  const card = newCard({});
+  const devices = Array.from({ length: 50 }, (_, index) => makeDevice(index + 1));
+  card.hass = makeHass(makeSnapshot(devices));
+  await settle();
+  assert.equal(card.shadowRoot.querySelectorAll(".device-card").length, 50);
+  assert.match(card.shadowRoot.innerHTML, /<b>50<\/b> 監控裝置/);
+});
+
+test("stale snapshot responses are discarded by the epoch guard", async () => {
+  const card = newCard({});
+  let releaseStale;
+  const stalePromise = new Promise((resolve) => { releaseStale = resolve; });
+  const staleSnapshot = makeSnapshot([makeDevice(9, { name: "STALE-A" })], "entry-stale");
+  const freshSnapshot = makeSnapshot([makeDevice(8, { name: "FRESH-B" })], "entry-fresh");
+  const hass = makeHass((message, count) =>
+    count === 1 ? stalePromise : Promise.resolve(freshSnapshot)
+  );
+  card.hass = hass;
+  await settle(); // first fetch starts and stays pending
+  assert.equal(hass.calls.length, 1);
+  card.hass = hass; // second fetch supersedes the first
+  await settle();
+  assert.equal(hass.calls.length, 2);
+  assert.match(card.shadowRoot.innerHTML, /FRESH-B/);
+  releaseStale(staleSnapshot); // the old response lands late
+  await settle(50);
+  assert.match(card.shadowRoot.innerHTML, /FRESH-B/, "stale render must not replace fresh");
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /STALE-A/);
+});
+
+test("center selector switches the projected center", async () => {
+  const card = newCard({});
+  const first = makeSnapshot([makeDevice(1)], "entry-1", "中心一");
+  const second = makeSnapshot([makeDevice(2, { name: "第二中心裝置" })], "entry-2", "中心二");
+  const both = {
+    schema_version: 1,
+    generated_at: "2026-12-14T08:30:00+08:00",
+    centers: [first.centers[0], second.centers[0]],
+    totals: { devices: 2, labels: 2, entities: 4, invalid: 0 },
+  };
+  card.hass = makeHass(both);
+  await settle();
+  assert.match(card.shadowRoot.innerHTML, /水桶 1/);
+  const select = card.shadowRoot.querySelector("#center-select");
+  assert.ok(select, "selector must exist with multiple centers");
+  select.value = "entry-2";
+  select.fire("change");
+  await settle(50);
+  assert.match(card.shadowRoot.innerHTML, /第二中心裝置/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /水桶 1</);
+});
+
+test("resize observer drives the narrow/wide width profile from card dimensions", () => {
+  const card = newCard({});
+  card.connectedCallback();
+  const observer = global.lastResizeObserver;
+  assert.ok(observer, "ResizeObserver must be attached");
+  card.clientWidth = 400;
+  observer.callback([{ target: card }]);
+  assert.equal(shell(card).dataset.width, "narrow");
+  card.clientWidth = 1200;
+  observer.callback([{ target: card }]);
+  assert.equal(shell(card).dataset.width, "wide");
+  card.disconnectedCallback();
+  assert.equal(observer.disconnected, true);
+});

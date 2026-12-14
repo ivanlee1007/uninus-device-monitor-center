@@ -1,6 +1,6 @@
 # UNiNUS Device Monitoring Center
 
-> **狀態:設計定案(方案 E),實作階段尚未開始。**
+> **狀態:M2 完成(snapshot WS + 卡片 grid 模式 + KPI/篩選/抽屜);M1(v0.1.0)已部署 `.223`(Marketplace)。**
 > 本 repo 為 `ivanlee1007/uninus-device-monitor`(v0.9.6)之**後繼專案**;舊 repo 維持現狀、其 M6 HACS 發行照常進行,是否封存由使用者之後決定。血緣與可重用資產見 [docs/00-project-lineage.md](docs/00-project-lineage.md)。
 
 Home Assistant 裝置健康監控中心:custom integration(`uninus_device_monitor_center`)+ 附帶 Lovelace card。
@@ -47,10 +47,15 @@ python -m unittest discover -s tests -v
 ruff check .
 python -m compileall -q custom_components tests
 python -m json.tool custom_components/uninus_device_monitor_center/manifest.json
+
+# 卡片(M2 起):語法 + contract(fake DOM)+ geometry(真實 Chrome,fail closed)
+node --check custom_components/uninus_device_monitor_center/www/uninus-device-monitor-center-card.js
+node --test tests/card.test.cjs
+node --test tests/card.geometry.test.cjs   # 本機需 Chrome;無瀏覽器時用 REQUIRE_BROWSER=1 強制 fail closed
 ```
 
-- CI(GitHub Actions)雙腿:`verify`(HA 2025.12.0 下限,Python 3.13,需 pin `aiodns==3.5.0`+`pycares==4.11.0`)+ `ha-target-2026`(HA 2026.12.0、Python ≥3.14.2、`.223` 對齊,probatio 序列化守衛在該腿實際執行)。
-  目標主機 `.223` 為 HA 2026.12.0。跨版 API 差異已對照原始碼確認並由雙腿測試覆蓋
+- CI(GitHub Actions)三腿:`verify`(HA 2025.12.0 下限,Python 3.13,需 pin `aiodns==3.5.0`+`pycares==4.11.0`)+ `ha-target-2026`(HA 2026.12.0、Python ≥3.14.2、`.223` 對齊,probatio 序列化守衛在該腿實際執行)+ `card`(node 20:contract + Chrome geometry,fail closed)。
+  目標主機 `.223` 為 HA 2026.12.2。跨版 API 差異已對照原始碼確認並由雙腿測試覆蓋
   (subentry flow 簽名一致;2026.12 需 `device_registry.async_setup`、表單序列化經 `cv.custom_serializer`,見 tests/native_base.py 註解)。
 - 所有 zh-Hant 交付物(含 commit message)提交前過 `zh_hant_scan.py`。
 

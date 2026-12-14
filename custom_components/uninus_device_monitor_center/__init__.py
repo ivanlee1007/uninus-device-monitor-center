@@ -10,7 +10,10 @@ needed for the entry-level summary sensor.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
+from typing import Any
 
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
@@ -21,6 +24,24 @@ from .runtime import CenterRuntime
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
+CARD_RESOURCE_PATH = f"/{DOMAIN}/uninus-device-monitor-center-card.js"
+
+
+async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
+    """Serve the bundled card and register the snapshot WebSocket feed."""
+    await hass.http.async_register_static_paths(
+        [
+            StaticPathConfig(
+                f"/{DOMAIN}",
+                str(Path(__file__).parent / "www"),
+                cache_headers=False,
+            )
+        ]
+    )
+    from .snapshot_ws import async_register_snapshot_websocket
+
+    async_register_snapshot_websocket(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -29,7 +50,39 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = runtime
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await _ensure_lovelace_card_resource(hass)
     return True
+
+
+async def _ensure_lovelace_card_resource(hass: HomeAssistant) -> None:
+    """Register the card's Lovelace resource once (idempotent, best-effort).
+
+    Marketplace and HACS installs do not register card resources, so without
+    this the installed card stays invisible to dashboards. Matching is by
+    path ignoring any ``?v=`` query, so version bumps and re-registrations
+    never create duplicates. Failures never break entry setup.
+    """
+    try:
+        from homeassistant.components.lovelace.const import LOVELACE_DATA
+    except Exception:  # noqa: BLE001 - mock/stub environments without lovelace
+        return
+
+    data = hass.data.get(LOVELACE_DATA)
+    collection = getattr(data, "resources", None)
+    if collection is None:
+        return
+    try:
+        items = collection.async_items()
+    except Exception:  # noqa: BLE001 - best-effort registration
+        return
+    for item in items:
+        url = item.get("url", "") if isinstance(item, dict) else ""
+        if url.split("?", 1)[0] == CARD_RESOURCE_PATH:
+            return
+    try:
+        await collection.async_create_item({"url": CARD_RESOURCE_PATH, "res_type": "module"})
+    except Exception as err:  # noqa: BLE001 - best-effort registration
+        _LOGGER.warning("could not register Lovelace card resource: %s", err)
 
 
 async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
