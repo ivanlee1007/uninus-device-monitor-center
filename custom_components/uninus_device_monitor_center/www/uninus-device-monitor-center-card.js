@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.7";
+const CARD_VERSION = "0.8.8";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -450,27 +450,42 @@ const STYLES = `
 .head-text { flex: 1 1 auto; min-width: 0; }
 .title { font-size: 1.25em; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
 .kpi-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.kpi { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 10px;
-  border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 999px;
-  font-size: .85em; color: var(--secondary-text-color, #555); }
+.kpi { display: inline-flex; align-items: baseline; gap: 5px; padding: 3px 12px;
+  border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 16px;
+  font-size: .85em; color: var(--secondary-text-color, #555);
+  background: var(--card-background-color, #fff); }
 .kpi b { font-size: 1.15em; color: var(--primary-text-color, #1c1c1e); }
 .kpi-invalid b { color: var(--warning-color, #e68a00); }
 .icon-btn { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%;
   border: 1px solid var(--divider-color, rgba(0,0,0,.12)); cursor: pointer;
   background: transparent; color: var(--secondary-text-color, #555); font-size: 1em; }
 .icon-btn:hover { background: var(--secondary-background-color, rgba(0,0,0,.05)); }
-.filters { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
-.filters input, .filters select { flex: 1 1 160px; min-width: 0; padding: 6px 10px;
+/* Proposal E toolbar: labeled toggle pills (display mode / arrange) beside the gear. */
+.tgl { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: .82em;
+  padding: 6px 11px; cursor: pointer; white-space: nowrap;
+  border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 8px;
+  background: var(--secondary-background-color, rgba(0,0,0,.03));
+  color: var(--primary-text-color, #1c1c1e); }
+.tgl:hover { border-color: var(--primary-color, #03a9f4); }
+.tgl.active { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff);
+  border-color: transparent; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+.filters input { flex: 0 1 200px; min-width: 0; padding: 6px 10px;
+  border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 8px;
+  background: var(--card-background-color, #fff); color: var(--primary-text-color, #1c1c1e); }
+.filters select { flex: 0 1 auto; min-width: 0; padding: 6px 10px;
   border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 8px;
   background: var(--card-background-color, #fff); color: var(--primary-text-color, #1c1c1e); }
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .shell[data-width="narrow"] .grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 .device-card { display: flex; flex-direction: column; gap: 6px; text-align: left;
-  padding: 12px; border: 1px solid var(--divider-color, rgba(0,0,0,.12));
+  padding: 12px 14px; border: 1px solid var(--divider-color, rgba(0,0,0,.12));
   border-radius: 10px; cursor: pointer; min-width: 0;
-  background: var(--secondary-background-color, rgba(0,0,0,.02));
-  color: var(--primary-text-color, #1c1c1e); font: inherit; }
-.device-card:hover { border-color: var(--primary-color, #03a9f4); }
+  background: var(--card-background-color, #fff);
+  color: var(--primary-text-color, #1c1c1e); font: inherit;
+  box-shadow: 0 1px 2px rgba(0,0,0,.06); transition: transform .1s, box-shadow .1s; }
+.device-card:hover { border-color: var(--primary-color, #03a9f4);
+  transform: translateY(-2px); box-shadow: 0 3px 10px rgba(0,0,0,.14); }
 /* M3: the sub-card top edge carries the severity level color (docs/02 §6);
    the old availability border-left is superseded by the offline level. */
 .sev-chip { display: inline-flex; align-items: center; padding: 0 8px;
@@ -484,9 +499,11 @@ const STYLES = `
 .tile { position: relative; display: flex; flex-direction: column; gap: 4px; text-align: left;
   padding: 10px 10px 10px 16px; border: 1px solid var(--divider-color, rgba(0,0,0,.12));
   border-radius: 10px; cursor: pointer; min-width: 0;
-  background: var(--secondary-background-color, rgba(0,0,0,.02));
-  color: var(--primary-text-color, #1c1c1e); font: inherit; }
-.tile:hover { border-color: var(--primary-color, #03a9f4); }
+  background: var(--card-background-color, #fff);
+  color: var(--primary-text-color, #1c1c1e); font: inherit;
+  box-shadow: 0 1px 2px rgba(0,0,0,.06); transition: transform .1s, box-shadow .1s; }
+.tile:hover { border-color: var(--primary-color, #03a9f4);
+  transform: translateY(-2px); box-shadow: 0 3px 10px rgba(0,0,0,.12); }
 .tile-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
   border-radius: 10px 0 0 10px; }
 .tile-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -504,7 +521,7 @@ const STYLES = `
 .drag-handle { display: none; color: var(--secondary-text-color, #616161); }
 .arrange .drag-handle { display: inline; }
 .dragging { opacity: .45; }
-.head-tools { display: flex; gap: 2px; align-items: flex-start; flex: 0 0 auto; }
+.head-tools { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; }
 .icon-btn.active { background: var(--primary-color, #03a9f4);
   color: var(--text-primary-color, #fff); border-color: transparent; }
 .count-line { font-size: .8em; color: var(--secondary-text-color, #616161); margin-top: 2px; }
@@ -1381,11 +1398,12 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     const toggleLabel = mode === DISPLAY_MODE_WALL ? text.toGrid : text.toWall;
     const arrangeLabel = this._arrange ? text.arrangeDone : text.arrange;
     const countText = `${devices.length}/${allDevices.length} ${text.devices} · ${modeLabel}`;
+    const modeTarget = mode === DISPLAY_MODE_WALL ? text.grid : text.wall;
     const modeButton = centers.length
-      ? `<button type="button" class="icon-btn" id="toggle-mode" aria-label="${escapeHtml(toggleLabel)}" title="${escapeHtml(toggleLabel)}">${mode === DISPLAY_MODE_WALL ? "🃏" : "🔲"}</button>`
+      ? `<button type="button" class="tgl" id="toggle-mode" aria-label="${escapeHtml(toggleLabel)}" title="${escapeHtml(toggleLabel)}">${mode === DISPLAY_MODE_WALL ? "🃏" : "🔲"} ${escapeHtml(modeTarget)}</button>`
       : "";
     const arrangeButton = centers.length
-      ? `<button type="button" class="icon-btn${this._arrange ? " active" : ""}" id="toggle-arrange" aria-label="${escapeHtml(arrangeLabel)}" aria-pressed="${this._arrange ? "true" : "false"}" title="${escapeHtml(arrangeLabel)}">✥</button>`
+      ? `<button type="button" class="tgl${this._arrange ? " active" : ""}" id="toggle-arrange" aria-label="${escapeHtml(arrangeLabel)}" aria-pressed="${this._arrange ? "true" : "false"}" title="${escapeHtml(arrangeLabel)}">✥ ${escapeHtml(arrangeLabel)}</button>`
       : "";
 
     const html =
