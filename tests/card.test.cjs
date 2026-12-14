@@ -326,9 +326,9 @@ test("severity lands on sub-card edge, level chip, rep value, label dot, KPI and
   card.hass = makeHass(snapshot);
   await settle();
   let html = card.shadowRoot.innerHTML;
-  // sub-card top edge + head dot carry the rule color
+  // sub-card top edge carries the rule color; the head carries the device glyph + level chip (proposal E)
   assert.match(html, /border-top: 3px solid #ef6c00/);
-  assert.match(html, /class="dot" style="background:#ef6c00"/);
+  assert.match(html, /class="dev-icon"/);  // head device glyph replaces the old availability dot (proposal E)
   // level chip uses the i18n name (fixture hass has no language → en)
   assert.match(html, /sev-chip[^>]*>警告</);
   // rep value colored
@@ -341,7 +341,7 @@ test("severity lands on sub-card edge, level chip, rep value, label dot, KPI and
   // drawer: header chip + rep severity row
   card.shadowRoot.querySelector(".device-card").click();
   html = card.shadowRoot.innerHTML;
-  assert.match(html, /<h3>水桶 1<\/h3><span class="sev-chip">警告<\/span>/);
+  assert.match(html, /<h3>[^<]*水桶 1<\/h3><span class="sev-chip">警告<\/span>/);  // drawer h3 prefixes the device glyph
   assert.match(html, /<dt>等級<\/dt><dd><span class="dot" style="background:#ef6c00"><\/span> 警告<\/dd>/);
 });
 
