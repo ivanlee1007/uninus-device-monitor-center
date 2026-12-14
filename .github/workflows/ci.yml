@@ -36,3 +36,19 @@ jobs:
         run: |
           python -m pip install "ruff>=0.9,<1"
           python -m ruff check .
+
+  ha-target-2026:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install target-host Home Assistant Core (2026.12)
+        run: python -m pip install homeassistant==2026.12.0
+      - name: Suite against target-host Core (.223 parity, enables probatio guard)
+        env:
+          TMPDIR: ${{ runner.temp }}/uninus-device-monitor-center-tests-2026
+        run: |
+          mkdir -p "$TMPDIR"
+          python -m unittest discover -s tests -v
