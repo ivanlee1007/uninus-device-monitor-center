@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.5";
+const CARD_VERSION = "0.8.6";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -111,6 +111,7 @@ const UI_TEXT = {
     fSave: "儲存",
     fCancel: "取消",
     selectDeviceFirst: "請先選擇裝置",
+    selectRepEntity: "請選擇代表 Entity",
     devicesDesc: "新增/編輯/刪除監視裝置;子卡由 master card 自動渲染。顯示模式存於卡片 config。",
     colDevice: "裝置",
     colGroup: "群組",
@@ -270,6 +271,7 @@ const UI_TEXT = {
     fSave: "Save",
     fCancel: "Cancel",
     selectDeviceFirst: "Select a device first",
+    selectRepEntity: "Select an entity",
     devicesDesc: "Add/edit/remove monitored devices; sub-cards render automatically. Display mode lives in card config.",
     colDevice: "Device",
     colGroup: "Group",
@@ -1797,7 +1799,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       `<h4>${escapeHtml(form.subentry_id ? text.editTitle : text.addTitle)}</h4>` +
       `<div class="set-field"><label>${escapeHtml(text.fDeviceName)}</label><input type="text" class="set-input" data-setfield="name" value="${escapeHtml(form.name || "")}"></div>` +
       `<div class="set-field"><label>${escapeHtml(text.fDevice)}</label><select class="set-select" data-setfield="device_id" data-setrerender="1"><option value="">—</option>${deviceOptions}</select></div>` +
-      `<div class="set-field"><label>${escapeHtml(text.fRepEntity)}</label><select class="set-select" data-setfield="rep_entity">${form.device_id ? "" : `<option value="">${escapeHtml(text.selectDeviceFirst)}</option>`}${entityOptions}</select></div>` +
+      `<div class="set-field"><label>${escapeHtml(text.fRepEntity)}</label><select class="set-select" data-setfield="rep_entity"><option value="">${escapeHtml(form.device_id ? text.selectRepEntity : text.selectDeviceFirst)}</option>${entityOptions}</select></div>` +
       `<div class="set-field"><label>${escapeHtml(text.fRepMode)}</label><select class="set-select" data-setfield="rep_mode" data-setrerender="1">${modeOptions}</select></div>` +
       attrField +
       `<div class="set-field"><label>${escapeHtml(text.fLabels)}</label><span class="set-note">${escapeHtml(text.labelsNote)}</span>` +

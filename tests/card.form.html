@@ -93,6 +93,11 @@
     // --- field: rep_entity (select; options = entities of dev2) ---
     let entSel = q('[data-setfield="rep_entity"]');
     check("rep_entity field present", !!entSel);
+    // Regression: after picking a device, rep_entity must show the empty placeholder
+    // (value=""), NOT silently default to the first entity — that fake default made the
+    // field look filled while _deviceForm.rep_entity stayed "" (save failed validation).
+    check("rep_entity defaults to empty placeholder, not first entity",
+      entSel && entSel.value === "", "rep_entity.value=" + (entSel && entSel.value));
     const entOpts = entSel ? [...entSel.options].map((o) => o.value).filter(Boolean) : [];
     check("rep_entity offers dev2 entities", entOpts.includes("switch.c"), "opts=" + entOpts.join(","));
     if (entSel) { setVal(entSel, "switch.c", "change"); }
