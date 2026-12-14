@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.4";
+const CARD_VERSION = "0.8.5";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -2112,6 +2112,21 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     this._render();
   }
 
+  // Clear a shown validation error as soon as the user edits a form field, so a
+  // stale "必填…" message doesn't linger while they fill the form back in (e.g.
+  // they hit 儲存 while 代表 Entity was still empty, then picked one). Lightweight:
+  // drops the error node directly instead of a full re-render, so focus and
+  // in-progress typing are untouched.
+  _clearSettingsError() {
+    if (this._settingsError === null || this._settingsError === undefined) return;
+    this._settingsError = null;
+    const root = this.shadowRoot;
+    if (root) {
+      const errEl = root.querySelector(".set-err");
+      if (errEl) errEl.remove();
+    }
+  }
+
   _newId(prefix) {
     const c = typeof globalThis !== "undefined" && globalThis.crypto;
     let rand;
@@ -2142,6 +2157,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       const isCheck = el.type === "checkbox";
       const isSelect = el.tagName === "SELECT";
       el.addEventListener(isCheck || isSelect ? "change" : "input", () => {
+        this._clearSettingsError();
         const active = this._activeForm();
         if (!active) return;
         const field = el.dataset.setfield;
@@ -2159,6 +2175,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       const row = el.closest("[data-label-index]");
       const index = row ? Number(row.dataset.labelIndex) : -1;
       el.addEventListener(el.tagName === "SELECT" ? "change" : "input", () => {
+        this._clearSettingsError();
         if (!this._deviceForm || index < 0) return;
         const label = this._deviceForm.labels[index];
         if (label) label[el.dataset.setlabelfield] = el.value;

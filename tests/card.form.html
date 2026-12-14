@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><title>device form full-field test</title></head>
+<body>
+<div id="host"></div>
+<script src="../custom_components/uninus_device_monitor_center/www/uninus-device-monitor-center-card.js"></script>
+<script>
+// Comprehensive device-form test: every field must sync to _deviceForm, the
+// save button must call add_device/update_device with the right payload, and a
+// validation error must not block a correct save. Real DOM via headless chrome
+// (card.form.test.cjs reads the data-form attribute, same publish pattern as
+// card.geometry / card.focus).
+(function () {
+  const publish = (o) => document.documentElement.setAttribute("data-form",
+    btoa(unescape(encodeURIComponent(JSON.stringify(o)))));
+  const fail = (e) => document.documentElement.setAttribute("data-failure",
+    String((e && e.stack) || e).slice(0, 500));
+
+  // Two registry devices, each with entities (so rep_entity + label options exist).
+  const SNAPSHOT = {
+    schema_version: 1, generated_at: "2026-12-14T09:00:00+08:00",
+    centers: [{
+      entry_id: "entry-test", title: "測試中心",
+      counts: { devices: 1, labels: 0, entities: 3, invalid: 0, alerts: 0, severity: { normal: 1 } },
+      devices: [{
+        subentry_id: "sub-1", name: "水桶1", device_id: "dev1", device_name: "device-one",
+        severity: { level: "normal" }, group_id: "grp-1", group: { id: "grp-1", name: "群組一" },
+        rep: { entity_id: "sensor.a", entity_name: "感測A", mode: "state", value: "1", unit: "", available: true, last_changed: "2026-12-14T09:00:00+08:00" },
+        labels: [], alerts: { active: 0 }, audit: { rows: [] }
+      }],
+      settings: { severity_rules: [], alert_rules: [], groups: { "grp-1": { name: "群組一" }, "grp-2": { name: "群組二" } } }
+    }],
+    totals: { devices: 1, labels: 0, entities: 3, invalid: 0, alerts: 0, severity: { normal: 1 } }
+  };
+  const serviceCalls = [];
+  const hass = {
+    language: "zh-Hant",
+    callWS: () => Promise.resolve(SNAPSHOT),
+    callService: (domain, service, data) => { serviceCalls.push({ domain, service, data }); return Promise.resolve(); },
+    services: { uninus_device_monitor_center: {}, notify: { services: {} }, script: { services: {} }, homeassistant: { services: {} } },
+    devices: [
+      { device_id: "dev1", name: "Device One" },
+      { device_id: "dev2", name: "Device Two" }
+    ],
+    entities: [
+      { entity_id: "sensor.a", device_id: "dev1", name: "Sensor A" },
+      { entity_id: "sensor.b", device_id: "dev1", name: "Sensor B" },
+      { entity_id: "switch.c", device_id: "dev2", name: "Switch C" },
+      { entity_id: "sensor.d", device_id: "dev2", name: "Sensor D" }
+    ],
+    connection: { sendMessagePromise: () => Promise.resolve() },
+    config: { version: "2026.12.2" }
+  };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const results = [];
+  const check = (name, pass, detail) => results.push({ name, pass: !!pass, detail: detail || "" });
+  const fire = (el, type) => el.dispatchEvent(new Event(type, { bubbles: true }));
+  const setVal = (el, v, type) => { el.value = v; fire(el, type); };
+
+  const el = document.createElement("uninus-device-monitor-center-card");
+  try { el.setConfig({ type: "custom:uninus-device-monitor-center-card" }); } catch (e) {}
+  document.getElementById("host").appendChild(el);
+
+  (async function run() {
+    el.hass = hass;
+    await sleep(600);
+    let sr = el.shadowRoot;
+    el._openSettings();
+    await sleep(40);
+    el._settingsAction("add-device");
+    await sleep(40);
+    sr = el.shadowRoot;
+    const q = (sel) => sr.querySelector(sel);
+
+    // --- field: name (text input) ---
+    const nameIn = q('[data-setfield="name"]');
+    check("name field present", !!nameIn);
+    setVal(nameIn, "P130", "input");
+    check("name syncs to _deviceForm", el._deviceForm && el._deviceForm.name === "P130",
+      "name=" + (el._deviceForm && el._deviceForm.name));
+
+    // --- field: device_id (select; triggers re-render) ---
+    let devSel = q('[data-setfield="device_id"]');
+    check("device_id field present", !!devSel);
+    setVal(devSel, "dev2", "change");
+    await sleep(40);
+    sr = el.shadowRoot;
+    check("device_id syncs", el._deviceForm && el._deviceForm.device_id === "dev2",
+      "device_id=" + (el._deviceForm && el._deviceForm.device_id));
+    check("name survives device_id re-render", el._deviceForm && el._deviceForm.name === "P130",
+      "name=" + (el._deviceForm && el._deviceForm.name));
+
+    // --- field: rep_entity (select; options = entities of dev2) ---
+    let entSel = q('[data-setfield="rep_entity"]');
+    check("rep_entity field present", !!entSel);
+    const entOpts = entSel ? [...entSel.options].map((o) => o.value).filter(Boolean) : [];
+    check("rep_entity offers dev2 entities", entOpts.includes("switch.c"), "opts=" + entOpts.join(","));
+    if (entSel) { setVal(entSel, "switch.c", "change"); }
+    check("rep_entity syncs", el._deviceForm && el._deviceForm.rep_entity === "switch.c",
+      "rep_entity=" + (el._deviceForm && el._deviceForm.rep_entity));
+
+    // --- field: rep_mode (select; attribute toggles the attribute field) ---
+    let modeSel = q('[data-setfield="rep_mode"]');
+    check("rep_mode field present", !!modeSel);
+    setVal(modeSel, "attribute", "change");
+    await sleep(40);
+    sr = el.shadowRoot;
+    check("rep_mode syncs", el._deviceForm && el._deviceForm.rep_mode === "attribute",
+      "rep_mode=" + (el._deviceForm && el._deviceForm.rep_mode));
+    const attrIn = q('[data-setfield="rep_attribute"]');
+    check("attribute field appears in attribute mode", !!attrIn);
+    if (attrIn) { setVal(attrIn, "temperature", "input"); }
+    check("rep_attribute syncs", el._deviceForm && el._deviceForm.rep_attribute === "temperature",
+      "rep_attribute=" + (el._deviceForm && el._deviceForm.rep_attribute));
+
+    // --- field: group_id (select) ---
+    let grpSel = q('[data-setfield="group_id"]');
+    check("group_id field present", !!grpSel);
+    if (grpSel) { setVal(grpSel, "grp-2", "change"); }
+    check("group_id syncs", el._deviceForm && el._deviceForm.group_id === "grp-2",
+      "group_id=" + (el._deviceForm && el._deviceForm.group_id));
+
+    // --- field: labels (add a label row, fill it) ---
+    el._settingsAction("add-label");
+    await sleep(40);
+    sr = el.shadowRoot;
+    const labRow = sr.querySelector("[data-label-index='0']");
+    check("label row added", !!labRow);
+    if (labRow) {
+      const labEnt = labRow.querySelector('[data-setlabelfield="entity_id"]');
+      const labMode = labRow.querySelector('[data-setlabelfield="mode"]');
+      check("label entity select present", !!labEnt);
+      if (labEnt) { setVal(labEnt, "sensor.d", "change"); }
+      if (labMode) { setVal(labMode, "state", "change"); }
+    }
+    const labels = (el._deviceForm && el._deviceForm.labels) || [];
+    check("label syncs to _deviceForm", labels.length === 1 && labels[0].entity_id === "sensor.d",
+      "labels=" + JSON.stringify(labels));
+
+    // --- save: service called with the full payload ---
+    serviceCalls.length = 0;
+    el._settingsAction("save-device");
+    await sleep(60);
+    const call = serviceCalls[0] || {};
+    check("save calls add_device", call.service === "add_device", "service=" + call.service);
+    const d = call.data || {};
+    check("save payload complete",
+      d.name === "P130" && d.device_id === "dev2" && d.rep_entity === "switch.c" &&
+      d.rep_mode === "attribute" && d.rep_attribute === "temperature" && d.group_id === "grp-2" &&
+      Array.isArray(d.labels) && d.labels.length === 1 && d.labels[0].entity_id === "sensor.d",
+      JSON.stringify(d));
+
+    // --- validation: empty save -> error; editing a field clears it; valid save works ---
+    el._settingsAction("add-device");
+    await sleep(40);
+    serviceCalls.length = 0;
+    el._settingsAction("save-device"); // empty form
+    await sleep(40);
+    check("empty save blocked with error", !!el._settingsError && serviceCalls.length === 0,
+      "err=" + el._settingsError + " calls=" + serviceCalls.length);
+    sr = el.shadowRoot;
+    check("error element shown after failed save", !!sr.querySelector(".set-err"));
+    // editing a field clears the stale error (state + DOM node) — the user is fixing it
+    setVal(sr.querySelector('[data-setfield="name"]'), "OK", "input");
+    check("field edit clears stale error", el._settingsError === null && !sr.querySelector(".set-err"),
+      "err=" + el._settingsError);
+    // complete the form + save; the cleared error must not block a valid save
+    setVal(sr.querySelector('[data-setfield="device_id"]'), "dev1", "change");
+    await sleep(40);
+    sr = el.shadowRoot;
+    setVal(sr.querySelector('[data-setfield="rep_entity"]'), "sensor.a", "change");
+    serviceCalls.length = 0;
+    el._settingsAction("save-device");
+    await sleep(60);
+    check("valid save succeeds after a prior error",
+      serviceCalls.length === 1 && serviceCalls[0].service === "add_device" && !el._settingsError,
+      "calls=" + serviceCalls.length + " err=" + el._settingsError);
+
+    publish({ passed: results.filter((r) => r.pass).length, total: results.length, results });
+  })().catch(fail);
+})();
+</script>
+</body>
+</html>
