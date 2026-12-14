@@ -61,6 +61,8 @@ function makeHass(source) {
   return {
     calls,
     serviceCalls,
+    // M7: zh-Hant is the primary locale; tests asserting EN copy override it.
+    language: "zh-TW",
     callWS(message) {
       calls.push(message);
       if (typeof source === "function") return source(message, calls.length);
@@ -303,19 +305,19 @@ test("severity lands on sub-card edge, level chip, rep value, label dot, KPI and
   assert.match(html, /border-top: 3px solid #ef6c00/);
   assert.match(html, /class="dot" style="background:#ef6c00"/);
   // level chip uses the i18n name (fixture hass has no language → en)
-  assert.match(html, /sev-chip">Warning</);
+  assert.match(html, /sev-chip">警告</);
   // rep value colored
   assert.match(html, /card-value value" style="color:#ef6c00/);
   // label chip dot uses the label's own severity color
   assert.match(html, /class="dot" style="background:#0288d1"/);
   // KPI severity breakdown chip (non-zero levels only)
-  assert.match(html, /<b>1<\/b> Warning/);
-  assert.doesNotMatch(html, /<b>0<\/b> Normal/);
+  assert.match(html, /<b>1<\/b> 警告/);
+  assert.doesNotMatch(html, /<b>0<\/b> 正常/);
   // drawer: header chip + rep severity row
   card.shadowRoot.querySelector(".device-card").click();
   html = card.shadowRoot.innerHTML;
-  assert.match(html, /<h3>水桶 1<\/h3><span class="sev-chip">Warning<\/span>/);
-  assert.match(html, /<dt>等級<\/dt><dd><span class="dot" style="background:#ef6c00"><\/span> Warning<\/dd>/);
+  assert.match(html, /<h3>水桶 1<\/h3><span class="sev-chip">警告<\/span>/);
+  assert.match(html, /<dt>等級<\/dt><dd><span class="dot" style="background:#ef6c00"><\/span> 警告<\/dd>/);
 });
 
 test("invalid payload colors fall back to the canonical palette, never raw", async () => {
@@ -488,13 +490,15 @@ test("KPI shows the 🔔 active-alert chip only when counts.alerts > 0", async (
   hass.language = "zh-TW";
   card.hass = hass;
   await settle();
-  // CSS text alone must not count — assert the rendered element
-  assert.doesNotMatch(card.shadowRoot.innerHTML, /class="kpi kpi-alert"/);
+  // CSS text alone must not count — assert the rendered chip element
+  // (the data-alerts attribute exists only on the alert chip button).
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /data-alerts=/);
   snapshot.centers[0].counts.alerts = 2;
   snapshot.totals.alerts = 2;
   card.hass = hass; // reassign → refetch → the mutated snapshot re-renders
   await settle();
-  assert.match(card.shadowRoot.innerHTML, /kpi-alert">🔔 <b>2<\/b> 告警中/);
+  // M7: the chip is a filter button — data-alerts sits between class and >
+  assert.match(card.shadowRoot.innerHTML, /kpi-alert"[^>]*>🔔 <b>2<\/b> 告警中/);
 });
 
 test("drawer alert section lists matched rules and test-calls via the service", async () => {
@@ -620,6 +624,103 @@ test("drawer recent-audit section renders rows, empty state and history link", a
   card2.shadowRoot.querySelector(".device-card").click();
   await settle();
   assert.match(card2.shadowRoot.innerHTML, /無最近稽核記錄/);
+});
+
+// -- M7: i18n parity + EN rendering + KPI chip filters ------------------------
+
+test("UI_TEXT zh/en key parity holds", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const source = fs.readFileSync(
+    path.join(__dirname, "..", "custom_components", "uninus_device_monitor_center",
+      "www", "uninus-device-monitor-center-card.js"),
+    "utf8"
+  );
+  const match = source.match(/const UI_TEXT = (\{[\s\S]*?\n\});/);
+  assert.ok(match, "UI_TEXT block must be extractable");
+  // Static object literal (test-only eval of trusted repo content).
+  const uiText = eval(`(${match[1]})`);
+  const zhKeys = Object.keys(uiText.zh).sort();
+  const enKeys = Object.keys(uiText.en).sort();
+  assert.deepEqual(enKeys, zhKeys, "zh/en UI_TEXT keys must match exactly");
+  for (const key of zhKeys) {
+    assert.ok(String(uiText.zh[key]).length > 0, `zh.${key} must not be empty`);
+    assert.ok(String(uiText.en[key]).length > 0, `en.${key} must not be empty`);
+  }
+});
+
+test("EN locale renders English copy (title, KPI, drawer)", async () => {
+  const card = newCard({});
+  const device = makeDevice(1);
+  device.severity = {level: "warning", color: "#ef6c00", reasons: []};
+  const hass = makeHass(makeSnapshot([device]));
+  hass.language = "en";
+  card.hass = hass;
+  await settle();
+  // The fixture center title outranks the fallback; the i18n check is the
+  // KPI copy + drawer labels (EN locale must render English strings).
+  let html = card.shadowRoot.innerHTML;
+  assert.match(html, /<b>1<\/b> devices/);
+  card.shadowRoot.querySelector(".device-card").click();
+  await settle();
+  html = card.shadowRoot.innerHTML;
+  // Display/Value are unconditional drawer rows (Level needs a slot
+  // severity, which this fixture's rep does not carry).
+  assert.match(html, />Display</);
+  assert.match(html, />Value</);
+  assert.match(html, /Recent audit/);
+});
+
+test("KPI level chip toggles the list filter without moving the KPI baseline", async () => {
+  const card = newCard({});
+  const d1 = makeDevice(1);
+  d1.severity = {level: "offline", color: "#78909c", reasons: []};
+  const d2 = makeDevice(2);
+  d2.severity = {level: "normal", color: "#2e7d32", reasons: []};
+  const snapshot = makeSnapshot([d1, d2]);
+  snapshot.centers[0].counts.severity = {offline: 1, normal: 1};
+  const hass = makeHass(snapshot);
+  card.hass = hass;
+  await settle();
+  // offline chip renders as a button
+  const chipOffline = [...card.shadowRoot.querySelectorAll(".kpi-chip")]
+    .find((chip) => chip.dataset.sev === "offline");
+  assert.ok(chipOffline, "offline severity chip must render");
+  chipOffline.click();
+  await settle();
+  // list narrows to the offline device…
+  assert.equal(card.shadowRoot.querySelectorAll(".device-card").length, 1);
+  // …while the KPI baseline stays at the backend count (docs/02 §2)
+  assert.match(card.shadowRoot.innerHTML, /<b>2<\/b> 監控裝置/);
+  // clear button appears and resets everything
+  card.shadowRoot.querySelector("#clear-filters").click();
+  await settle();
+  assert.equal(card.shadowRoot.querySelectorAll(".device-card").length, 2);
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /清除篩選/);
+});
+
+test("KPI alert chip shows only devices with active alerts", async () => {
+  const card = newCard({});
+  const d1 = makeDevice(1);
+  d1.alerts = {active: 2, rules: [{id: "r1", enabled: true}]};
+  const d2 = makeDevice(2);
+  const snapshot = makeSnapshot([d1, d2]);
+  snapshot.centers[0].counts.alerts = 2;
+  const hass = makeHass(snapshot);
+  card.hass = hass;
+  await settle();
+  const chipAlerts = [...card.shadowRoot.querySelectorAll(".kpi-chip")]
+    .find((chip) => chip.dataset.alerts);
+  assert.ok(chipAlerts, "alert chip must render");
+  chipAlerts.click();
+  await settle();
+  assert.equal(card.shadowRoot.querySelectorAll(".device-card").length, 1);
+  assert.match(card.shadowRoot.innerHTML, /kpi-chip kpi-alert active/);
+  const chipAlerts2 = [...card.shadowRoot.querySelectorAll(".kpi-chip")]
+    .find((chip) => chip.dataset.alerts);
+  chipAlerts2.click();
+  await settle();
+  assert.equal(card.shadowRoot.querySelectorAll(".device-card").length, 2);
 });
 
 test("resize observer drives the narrow/wide width profile from card dimensions", () => {

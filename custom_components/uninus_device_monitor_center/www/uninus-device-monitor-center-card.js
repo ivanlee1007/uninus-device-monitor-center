@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.6.0";
+const CARD_VERSION = "0.7.0";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -15,8 +15,8 @@ const SERVICE_DOMAIN = "uninus_device_monitor_center";
 const SERVICE_SET_DISPLAY_ORDER = "set_display_order";
 const SERVICE_TEST_ALERT_RULE = "test_alert_rule";
 
-// M4 toolbar/tile copy (zh-Hant primary; the rest of the card copy stays
-// zh-Hant until the M7 i18n pass).
+// Card copy (M7 i18n: zh-Hant primary + en mirror; key parity is asserted
+// by the card contract tests).
 const UI_TEXT = {
   zh: {
     grid: "卡片網格",
@@ -38,6 +38,40 @@ const UI_TEXT = {
     auditSection: "最近稽核",
     noAuditRows: "無最近稽核記錄",
     viewAudit: "查看完整稽核歷史 →",
+    unavailable: "無法使用",
+    unknown: "未知",
+    kpiDevices: "監控裝置",
+    kpiLabels: "子標籤",
+    kpiEntities: "監控 entity",
+    kpiInvalid: "隔離記錄",
+    drawerLevel: "等級",
+    drawerDisplay: "顯示",
+    drawerAttribute: "屬性",
+    drawerValue: "值",
+    drawerUpdated: "更新",
+    subLabel: "子標籤",
+    noSubLabels: "尚無子標籤",
+    close: "關閉",
+    deviceSection: "裝置",
+    manufacturer: "製造商",
+    model: "型號",
+    repEntity: "代表 entity",
+    unreadable: "無法讀取",
+    retry: "重新載入",
+    openSettings: "開啟整合設定",
+    feedError: "監控資料無法讀取：",
+    unknownError: "未知錯誤",
+    loading: "載入監控資料…",
+    noCenters: "尚未設定監控中心。請先新增 integration 設定項目。",
+    noDevicesFor: "「{title}」尚未新增監視裝置。",
+    centerFallback: "監控中心",
+    noCentersLoaded: "尚未載入監控中心。",
+    noMatches: "沒有符合篩選的裝置。",
+    cardTitle: "UNiNUS 設備監控中心",
+    centersAria: "監控中心",
+    settingsAria: "整合設定",
+    filterPlaceholder: "篩選裝置…",
+    filterAria: "篩選裝置",
   },
   en: {
     grid: "Card grid",
@@ -59,6 +93,40 @@ const UI_TEXT = {
     auditSection: "Recent audit",
     noAuditRows: "No recent audit rows",
     viewAudit: "View full audit history →",
+    unavailable: "Unavailable",
+    unknown: "Unknown",
+    kpiDevices: "devices",
+    kpiLabels: "labels",
+    kpiEntities: "entities",
+    kpiInvalid: "quarantined",
+    drawerLevel: "Level",
+    drawerDisplay: "Display",
+    drawerAttribute: "Attribute",
+    drawerValue: "Value",
+    drawerUpdated: "Updated",
+    subLabel: "Sub-label",
+    noSubLabels: "No sub-labels",
+    close: "Close",
+    deviceSection: "Device",
+    manufacturer: "Manufacturer",
+    model: "Model",
+    repEntity: "Representative entity",
+    unreadable: "Unreadable",
+    retry: "Retry",
+    openSettings: "Open integration settings",
+    feedError: "Monitoring data unreadable: ",
+    unknownError: "unknown error",
+    loading: "Loading monitoring data…",
+    noCenters: "No monitoring center configured yet. Add an integration entry first.",
+    noDevicesFor: "\"{title}\" has no monitored devices yet.",
+    centerFallback: "monitoring center",
+    noCentersLoaded: "No monitoring center loaded.",
+    noMatches: "No devices match the filters.",
+    cardTitle: "UNiNUS Device Monitoring Center",
+    centersAria: "Monitoring centers",
+    settingsAria: "Integration settings",
+    filterPlaceholder: "Filter devices…",
+    filterAria: "Filter devices",
   },
 };
 
@@ -112,16 +180,17 @@ function escapeHtml(value) {
   );
 }
 
-function slotDisplay(slot) {
+function slotDisplay(slot, lang) {
+  const text = UI_TEXT[lang] || UI_TEXT.zh;
   if (!slot || typeof slot !== "object") return { text: "—", cls: "missing" };
-  if (!slot.available) return { text: "無法使用", cls: "unavailable" };
+  if (!slot.available) return { text: text.unavailable, cls: "unavailable" };
   if (slot.mode === "name_only") {
     return { text: slot.entity_name || slot.entity_id || "—", cls: "name" };
   }
   if (slot.value === null || slot.value === undefined) {
     return slot.mode === "attribute"
       ? { text: "—", cls: "missing" }
-      : { text: "未知", cls: "unknown" };
+      : { text: text.unknown, cls: "unknown" };
   }
   // Units belong to the entity state (docs/02 §3/§4: 值 + 單位); attribute
   // values and name-only slots never carry one.
@@ -210,6 +279,9 @@ const STYLES = `
 .group-chip.active { background: var(--primary-color, #03a9f4);
   color: var(--text-primary-color, #fff); border-color: transparent; }
 .group-chip.clear { color: var(--error-color, #db4437); }
+/* M7: KPI level/alert chips are clickable filters (docs/02 §2) */
+.kpi-chip { cursor: pointer; font: inherit; }
+.kpi-chip.active { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 1px; }
 .audit-more { font: inherit; font-size: .85em; margin-top: 6px; padding: 0;
   border: 0; background: transparent; color: var(--primary-color, #03a9f4); cursor: pointer; }
 .card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -265,6 +337,8 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     this._pendingTimer = null;
     this._filter = "";
     this._groupFilter = "";
+    this._sevFilter = null;
+    this._alertFilter = false;
     this._centerId = null;
     this._drawerSubentryId = null;
     this._resizeObserver = null;
@@ -318,9 +392,11 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
 
   _lang() {
     const language = this._hass && this._hass.language;
-    return typeof language === "string" && language.toLowerCase().startsWith("zh")
-      ? "zh"
-      : "en";
+    // M7: zh-Hant is the primary locale — before hass attaches (first
+    // paint) or without a language preference, render zh; explicit
+    // non-zh languages follow EN.
+    if (typeof language !== "string") return "zh";
+    return language.toLowerCase().startsWith("zh") ? "zh" : "en";
   }
 
   _applyWidthProfile() {
@@ -383,6 +459,8 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     if (!center || !Array.isArray(center.devices)) return [];
     const needle = this._filter.trim().toLowerCase();
     const group = this._groupFilter;
+    const sev = this._sevFilter;
+    const alertOnly = this._alertFilter;
     return center.devices.filter((device) => {
       if (!device || typeof device !== "object") return false;
       // M6: group chips narrow the list first (docs/02 §1/§2); the search
@@ -392,6 +470,22 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
         const groupId =
           device.group && typeof device.group === "object" ? device.group.id : "";
         if (groupId !== group) return false;
+      }
+      // M7: level/alert chips filter the LIST only — the KPI baseline is
+      // deliberately untouched (docs/02 §2: 計數不受等級/告警篩選影響).
+      if (sev) {
+        const level =
+          device.severity && typeof device.severity === "object"
+            ? device.severity.level
+            : null;
+        if (level !== sev) return false;
+      }
+      if (alertOnly) {
+        const active =
+          device.alerts && typeof device.alerts === "object"
+            ? Number(device.alerts.active || 0)
+            : 0;
+        if (active <= 0) return false;
       }
       if (!needle) return true;
       const rep = device.rep && typeof device.rep === "object" ? device.rep : {};
@@ -428,17 +522,26 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
 
   _groupChipsHtml(center) {
     const groups = this._groupList(center);
-    if (!groups.length) return "";
     const text = UI_TEXT[this._lang()] || UI_TEXT.zh;
     const chip = (value, label, extra) =>
       `<button type="button" class="group-chip${extra ? " " + extra : ""}${
         this._groupFilter === value && value ? " active" : ""
       }" data-group="${escapeHtml(value)}">${escapeHtml(label)}</button>`;
-    // Chips filter by group ID (names can collide; ids are the stable
-    // identity — docs/03 §2.1).
-    let html = chip("", text.groupAll, this._groupFilter ? "" : " active");
-    for (const group of groups) html += chip(group.id, group.name);
-    if (this._filter.trim() || this._groupFilter) {
+    let html = "";
+    if (groups.length) {
+      // Chips filter by group ID (names can collide; ids are the stable
+      // identity — docs/03 §2.1).
+      html += chip("", text.groupAll, this._groupFilter ? "" : " active");
+      for (const group of groups) html += chip(group.id, group.name);
+    }
+    // M7: the clear button covers every filter dimension (search, group,
+    // level, alerts) — docs/02 §2 「篩選生效時出現 ✕ 清除篩選」.
+    if (
+      this._filter.trim() ||
+      this._groupFilter ||
+      this._sevFilter ||
+      this._alertFilter
+    ) {
       html += `<button type="button" class="group-chip clear" id="clear-filters">✕ ${escapeHtml(text.clearFilters)}</button>`;
     }
     return html;
@@ -492,6 +595,10 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     const text = UI_TEXT[this._lang()] || UI_TEXT.zh;
     // M3: per-level device counts (docs/02 §2/§6 — KPI counts use the same
     // canonical palette; only non-zero levels are shown, fixed order).
+    // M7: the chips are buttons — clicking toggles the level filter
+    // (docs/02 §2: 點擊 = 篩選該等級,再點取消); 🔔 toggles the alert-only
+    // view. The count BASELINE stays group+search only (§2: counts are not
+    // affected by level/alert filters).
     const severity =
       shown.severity && typeof shown.severity === "object" ? shown.severity : null;
     const names = SEVERITY_NAMES[this._lang()] || SEVERITY_NAMES.en;
@@ -501,27 +608,28 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
         const count = Number(severity[level] || 0);
         if (count > 0) {
           severityChips +=
-            `<span class="kpi"><span class="kpi-dot" style="background:${SEVERITY_DEFAULT_COLORS[level]}"></span>` +
-            `<b>${escapeHtml(count)}</b> ${escapeHtml(names[level])}</span>`;
+            `<button type="button" class="kpi kpi-chip${this._sevFilter === level ? " active" : ""}" data-sev="${escapeHtml(level)}">` +
+            `<span class="kpi-dot" style="background:${SEVERITY_DEFAULT_COLORS[level]}"></span>` +
+            `<b>${escapeHtml(count)}</b> ${escapeHtml(names[level])}</button>`;
         }
       }
     }
     return (
       '<div class="kpi-row" id="kpi-row">' +
-      chip("監控裝置", Number(shown.devices || 0)) +
-      chip("子標籤", Number(shown.labels || 0)) +
-      chip("監控 entity", Number(shown.entities || 0)) +
-      (invalid > 0 ? chip("隔離記錄", invalid, "kpi-invalid") : "") +
+      chip(text.kpiDevices, Number(shown.devices || 0)) +
+      chip(text.kpiLabels, Number(shown.labels || 0)) +
+      chip(text.kpiEntities, Number(shown.entities || 0)) +
+      (invalid > 0 ? chip(text.kpiInvalid, invalid, "kpi-invalid") : "") +
       severityChips +
       (alertCount > 0
-        ? `<span class="kpi kpi-alert">🔔 <b>${escapeHtml(alertCount)}</b> ${escapeHtml(text.kpiAlerts)}</span>`
+        ? `<button type="button" class="kpi kpi-chip kpi-alert${this._alertFilter ? " active" : ""}" data-alerts="1">🔔 <b>${escapeHtml(alertCount)}</b> ${escapeHtml(text.kpiAlerts)}</button>`
         : "") +
       "</div>"
     );
   }
 
   _deviceCardHtml(device) {
-    const rep = slotDisplay(device.rep);
+    const rep = slotDisplay(device.rep, this._lang());
     const available = Boolean(device.rep && device.rep.available);
     const lang = this._lang();
     const sev = severityView(device.severity, lang);
@@ -544,7 +652,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     const labels = Array.isArray(device.labels) ? device.labels : [];
     const chips = labels
       .map((label) => {
-        const display = slotDisplay(label);
+        const display = slotDisplay(label, this._lang());
         const labelSev = severityView(label.severity, lang);
         const dot = labelSev.color
           ? `<span class="dot" style="background:${labelSev.color}" aria-hidden="true"></span>`
@@ -590,7 +698,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     const text = UI_TEXT[lang] || UI_TEXT.zh;
     const sev = severityView(device.severity, lang);
     const rep = device.rep && typeof device.rep === "object" ? device.rep : null;
-    const display = slotDisplay(rep);
+    const display = slotDisplay(rep, this._lang());
     const available = Boolean(rep && rep.available);
     const offline = sev.level === "offline";
     const labels = Array.isArray(device.labels) ? device.labels : [];
@@ -632,18 +740,25 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
 
   _slotRows(slot) {
     if (!slot || typeof slot !== "object") return "";
-    const display = slotDisplay(slot);
-    const sev = severityView(slot.severity, this._lang());
+    const lang = this._lang();
+    const text = UI_TEXT[lang] || UI_TEXT.zh;
+    const display = slotDisplay(slot, lang);
+    const sev = severityView(slot.severity, lang);
     const sevRow = sev.level
-      ? `<div class="kv"><dt>等級</dt><dd><span class="dot" style="background:${sev.color}"></span> ${escapeHtml(sev.name)}</dd></div>`
+      ? `<div class="kv"><dt>${escapeHtml(text.drawerLevel)}</dt><dd><span class="dot" style="background:${sev.color}"></span> ${escapeHtml(sev.name)}</dd></div>`
       : "";
     return (
       this._kvRow("entity", slot.entity_name || slot.entity_id) +
       this._kvRow("entity_id", slot.entity_id) +
-      this._kvRow("顯示", slot.mode === "attribute" ? `屬性 ${slot.attribute || "—"}` : slot.mode) +
+      this._kvRow(
+        text.drawerDisplay,
+        slot.mode === "attribute"
+          ? `${text.drawerAttribute} ${slot.attribute || "—"}`
+          : slot.mode
+      ) +
       sevRow +
-      this._kvRow("值", display.text) +
-      this._kvRow("更新", slot.last_changed || "—")
+      this._kvRow(text.drawerValue, display.text) +
+      this._kvRow(text.drawerUpdated, slot.last_changed || "—")
     );
   }
 
@@ -736,10 +851,10 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       ? labels
           .map(
             (label, index) =>
-              `<div class="drawer-section"><h4>子標籤 ${index + 1}</h4>${this._slotRows(label)}</div>`
+              `<div class="drawer-section"><h4>${escapeHtml(text.subLabel)} ${index + 1}</h4>${this._slotRows(label)}</div>`
           )
           .join("")
-      : '<div class="drawer-section"><h4>子標籤</h4><p class="card-device">尚無子標籤</p></div>';
+      : `<div class="drawer-section"><h4>${escapeHtml(text.subLabel)}</h4><p class="card-device">${escapeHtml(text.noSubLabels)}</p></div>`;
     return (
       '<div class="drawer-backdrop" id="drawer-backdrop"></div>' +
       `<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="${escapeHtml(name)}">` +
@@ -748,17 +863,19 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       (drawerSev.level
         ? `<span class="sev-chip">${escapeHtml(drawerSev.name)}</span>`
         : "") +
-      '<button type="button" class="icon-btn" id="drawer-close" aria-label="關閉">✕</button>' +
+      `<button type="button" class="icon-btn" id="drawer-close" aria-label="${escapeHtml(text.close)}">✕</button>` +
       "</header>" +
       '<div class="drawer-body">' +
-      '<div class="drawer-section"><h4>裝置</h4>' +
-      this._kvRow("裝置", device.device_name) +
-      this._kvRow("製造商", device.manufacturer) +
-      this._kvRow("型號", device.model) +
+      `<div class="drawer-section"><h4>${escapeHtml(text.deviceSection)}</h4>` +
+      this._kvRow(text.deviceSection, device.device_name) +
+      this._kvRow(text.manufacturer, device.manufacturer) +
+      this._kvRow(text.model, device.model) +
       this._kvRow("device_id", device.device_id) +
       "</div>" +
-      '<div class="drawer-section"><h4>代表 entity</h4>' +
-      (device.rep ? this._slotRows(device.rep) : '<p class="card-device">無法讀取</p>') +
+      `<div class="drawer-section"><h4>${escapeHtml(text.repEntity)}</h4>` +
+      (device.rep
+        ? this._slotRows(device.rep)
+        : `<p class="card-device">${escapeHtml(text.unreadable)}</p>`) +
       "</div>" +
       labelBlocks +
       alertSection +
@@ -768,20 +885,19 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
   }
 
   _stateHtml(kind, center) {
+    const text = UI_TEXT[this._lang()] || UI_TEXT.zh;
     const buttons = {
-      error:
-        '<button type="button" id="retry-feed">重新載入</button>',
-      settings:
-        '<button type="button" id="state-open-settings">開啟整合設定</button>',
+      error: `<button type="button" id="retry-feed">${escapeHtml(text.retry)}</button>`,
+      settings: `<button type="button" id="state-open-settings">${escapeHtml(text.openSettings)}</button>`,
     };
     const messages = {
-      error: `監控資料無法讀取：${this._feedError || "未知錯誤"}`,
-      loading: "載入監控資料…",
-      noCenters: "尚未設定監控中心。請先新增 integration 設定項目。",
+      error: `${text.feedError}${this._feedError || text.unknownError}`,
+      loading: text.loading,
+      noCenters: text.noCenters,
       noDevices: center
-        ? `「${center.title || "監控中心"}」尚未新增監視裝置。`
-        : "尚未載入監控中心。",
-      noMatches: "沒有符合篩選的裝置。",
+        ? text.noDevicesFor.replace("{title}", center.title || text.centerFallback)
+        : text.noCentersLoaded,
+      noMatches: text.noMatches,
     };
     const button =
       kind === "error" ? buttons.error : kind === "loading" ? "" : buttons.settings;
@@ -829,10 +945,10 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     const title =
       (this._config && this._config.title) ||
       (center && center.title) ||
-      "UNiNUS 設備監控中心";
+      text.cardTitle;
     const centerSelect =
       centers.length > 1
-        ? `<select id="center-select" aria-label="監控中心">` +
+        ? `<select id="center-select" aria-label="${escapeHtml(text.centersAria)}">` +
           centers
             .map(
               (item) =>
@@ -867,9 +983,9 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       '<div class="head-tools">' +
       modeButton +
       arrangeButton +
-      '<button type="button" class="icon-btn" id="open-settings" aria-label="整合設定">⚙</button>' +
+      `<button type="button" class="icon-btn" id="open-settings" aria-label="${escapeHtml(text.settingsAria)}">⚙</button>` +
       "</div></div>" +
-      (centers.length ? `<div class="filters">${this._groupChipsHtml(center)}<input id="filter-input" type="search" placeholder="篩選裝置…" aria-label="篩選裝置">${centerSelect}</div>` : "") +
+      (centers.length ? `<div class="filters">${this._groupChipsHtml(center)}<input id="filter-input" type="search" placeholder="${escapeHtml(text.filterPlaceholder)}" aria-label="${escapeHtml(text.filterAria)}">${centerSelect}</div>` : "") +
       content +
       this._drawerHtml(center, devices) +
       "</div>";
@@ -919,9 +1035,27 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
         if (chipButton.id === "clear-filters") {
           this._filter = "";
           this._groupFilter = "";
+          this._sevFilter = null;
+          this._alertFilter = false;
         } else {
           const value = chipButton.dataset.group || "";
           this._groupFilter = this._groupFilter === value ? "" : value;
+        }
+        this._drawerSubentryId = null;
+        this._render();
+      });
+    });
+    // M7: KPI level/alert chips filter the list (docs/02 §2 — toggle; the
+    // KPI baseline itself is untouched by level/alert filters).
+    root.querySelectorAll(".kpi-chip").forEach((chipButton) => {
+      chipButton.addEventListener("click", () => {
+        if (chipButton.dataset.sev) {
+          this._sevFilter =
+            this._sevFilter === chipButton.dataset.sev
+              ? null
+              : chipButton.dataset.sev;
+        } else if (chipButton.dataset.alerts) {
+          this._alertFilter = !this._alertFilter;
         }
         this._drawerSubentryId = null;
         this._render();
@@ -1163,6 +1297,6 @@ window.customCards = window.customCards || [];
 window.customCards.push({
   type: "uninus-device-monitor-center-card",
   name: "UNiNUS Device Monitoring Center",
-  description: "監控中心裝置健康儀表板（方案 E）",
+  description: "監控中心裝置健康儀表板 / Device health dashboard (proposal E)",
   preview: false,
 });
