@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.2.0";
+const CARD_VERSION = "0.3.0";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 // "tiles" (heat-tile wall) lands in M4; until then it falls back to grid.
@@ -7,6 +7,41 @@ const DEFAULT_DISPLAY_MODE = DISPLAY_MODE_GRID;
 const SETTINGS_PATH = "/config/integrations";
 const FETCH_DEBOUNCE_MS = 250;
 const NARROW_WIDTH = 560;
+
+// M3 severity model (docs/02 §6). Level names are i18n'd here; the rest of
+// the card copy stays zh-Hant until the M7 i18n pass. Colors in the payload
+// come from the user's global rules; the palette below is the canonical
+// per-level fallback (KPI chips and invalid/absent payload colors).
+const SEVERITY_ORDER = ["normal", "info", "warning", "critical", "offline"];
+const SEVERITY_DEFAULT_COLORS = {
+  normal: "#2e7d32",
+  info: "#0288d1",
+  warning: "#ef6c00",
+  critical: "#c62828",
+  offline: "#78909c",
+};
+const SEVERITY_NAMES = {
+  zh: { normal: "正常", info: "資訊", warning: "警告", critical: "嚴重", offline: "離線" },
+  en: { normal: "Normal", info: "Info", warning: "Warning", critical: "Critical", offline: "Offline" },
+};
+const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+// Only a validated hex literal ever reaches an inline style — the CSS
+// injection gate for every backend-provided color.
+function safeColor(color) {
+  return typeof color === "string" && COLOR_RE.test(color) ? color : null;
+}
+
+function severityView(severity, lang) {
+  const raw = severity && typeof severity === "object" ? severity.level : null;
+  const level = typeof raw === "string" && SEVERITY_ORDER.includes(raw) ? raw : null;
+  const names = SEVERITY_NAMES[lang] || SEVERITY_NAMES.en;
+  return {
+    level,
+    name: level ? names[level] : "",
+    color: level ? safeColor(severity.color) || SEVERITY_DEFAULT_COLORS[level] : null,
+  };
+}
 
 const ESCAPE_MAP = {
   "&": "&amp;",
@@ -65,7 +100,13 @@ const STYLES = `
   background: var(--secondary-background-color, rgba(0,0,0,.02));
   color: var(--primary-text-color, #1c1c1e); font: inherit; }
 .device-card:hover { border-color: var(--primary-color, #03a9f4); }
-.device-card.is-unavailable { border-left: 4px solid var(--error-color, #db4437); }
+/* M3: the sub-card top edge carries the severity level color (docs/02 §6);
+   the old availability border-left is superseded by the offline level. */
+.sev-chip { display: inline-flex; align-items: center; padding: 0 8px;
+  border-radius: 999px; border: 1px solid var(--divider-color, rgba(0,0,0,.12));
+  font-size: .72em; white-space: nowrap; color: var(--secondary-text-color, #555); }
+.kpi-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+.chip .dot, .kv .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
 .card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dot { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; }
 .dot-ok { background: var(--success-color, #43a047); }
@@ -163,6 +204,13 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     this._resizeObserver.observe(this);
   }
 
+  _lang() {
+    const language = this._hass && this._hass.language;
+    return typeof language === "string" && language.toLowerCase().startsWith("zh")
+      ? "zh"
+      : "en";
+  }
+
   _applyWidthProfile() {
     const shell = this.shadowRoot && this.shadowRoot.querySelector(".shell");
     if (!shell) return;
@@ -244,16 +292,32 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
   _kpiHtml(center) {
     const counts =
       center && center.counts && typeof center.counts === "object" ? center.counts : {};
-    // M3 seam: severity-breakdown chips join this row (docs/02 §5 KPI 表頭).
     const chip = (label, value, extra) =>
       `<span class="kpi${extra ? " " + extra : ""}"><b>${escapeHtml(value)}</b> ${escapeHtml(label)}</span>`;
     const invalid = Number(counts.invalid || 0);
+    // M3: per-level device counts (docs/02 §2/§6 — KPI counts use the same
+    // canonical palette; only non-zero levels are shown, fixed order).
+    const severity =
+      counts.severity && typeof counts.severity === "object" ? counts.severity : null;
+    const names = SEVERITY_NAMES[this._lang()] || SEVERITY_NAMES.en;
+    let severityChips = "";
+    if (severity) {
+      for (const level of SEVERITY_ORDER) {
+        const count = Number(severity[level] || 0);
+        if (count > 0) {
+          severityChips +=
+            `<span class="kpi"><span class="kpi-dot" style="background:${SEVERITY_DEFAULT_COLORS[level]}"></span>` +
+            `<b>${escapeHtml(count)}</b> ${escapeHtml(names[level])}</span>`;
+        }
+      }
+    }
     return (
       '<div class="kpi-row" id="kpi-row">' +
       chip("監控裝置", Number(counts.devices || 0)) +
       chip("子標籤", Number(counts.labels || 0)) +
       chip("監控 entity", Number(counts.entities || 0)) +
       (invalid > 0 ? chip("隔離記錄", invalid, "kpi-invalid") : "") +
+      severityChips +
       "</div>"
     );
   }
@@ -261,12 +325,30 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
   _deviceCardHtml(device) {
     const rep = slotDisplay(device.rep);
     const available = Boolean(device.rep && device.rep.available);
+    const lang = this._lang();
+    const sev = severityView(device.severity, lang);
+    // Severity lands on the sub-card top edge + level chip + rep value and
+    // the label dots (docs/02 §6 套用地點). Payload colors pass safeColor;
+    // without severity the M2 availability dot is the fallback.
+    const edgeStyle = sev.color ? ` style="border-top: 3px solid ${sev.color}"` : "";
+    const headDot = sev.color
+      ? `<span class="dot" style="background:${sev.color}" aria-hidden="true"></span>`
+      : `<span class="dot ${available ? "dot-ok" : "dot-bad"}" aria-hidden="true"></span>`;
+    const sevChip = sev.level
+      ? `<span class="sev-chip">${escapeHtml(sev.name)}</span>`
+      : "";
+    const valueStyle = sev.color ? ` style="color:${sev.color}"` : "";
     const labels = Array.isArray(device.labels) ? device.labels : [];
     const chips = labels
       .map((label) => {
         const display = slotDisplay(label);
+        const labelSev = severityView(label.severity, lang);
+        const dot = labelSev.color
+          ? `<span class="dot" style="background:${labelSev.color}" aria-hidden="true"></span>`
+          : "";
         return (
           `<span class="chip ${display.cls}">` +
+          dot +
           `<span class="chip-name">${escapeHtml(label.entity_name || label.entity_id)}</span>` +
           `<span class="chip-value">${escapeHtml(display.text)}</span>` +
           "</span>"
@@ -276,17 +358,19 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     const name = device.name || device.device_id || "Device";
     return (
       `<button type="button" class="device-card${available ? "" : " is-unavailable"}"` +
+      edgeStyle +
       ` data-subentry-id="${escapeHtml(device.subentry_id)}"` +
       ` data-device-id="${escapeHtml(device.device_id)}"` +
       ` aria-label="${escapeHtml(name)}">` +
       '<span class="card-head">' +
-      `<span class="dot ${available ? "dot-ok" : "dot-bad"}" aria-hidden="true"></span>` +
+      headDot +
       `<span class="card-name">${escapeHtml(name)}</span>` +
+      sevChip +
       "</span>" +
       (device.device_name
         ? `<span class="card-device">${escapeHtml(device.device_name)}</span>`
         : "") +
-      `<span class="card-value ${rep.cls}">${escapeHtml(rep.text)}</span>` +
+      `<span class="card-value ${rep.cls}"${valueStyle}>${escapeHtml(rep.text)}</span>` +
       (chips ? `<span class="chips">${chips}</span>` : "") +
       "</button>"
     );
@@ -302,10 +386,15 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
   _slotRows(slot) {
     if (!slot || typeof slot !== "object") return "";
     const display = slotDisplay(slot);
+    const sev = severityView(slot.severity, this._lang());
+    const sevRow = sev.level
+      ? `<div class="kv"><dt>等級</dt><dd><span class="dot" style="background:${sev.color}"></span> ${escapeHtml(sev.name)}</dd></div>`
+      : "";
     return (
       this._kvRow("entity", slot.entity_name || slot.entity_id) +
       this._kvRow("entity_id", slot.entity_id) +
       this._kvRow("顯示", slot.mode === "attribute" ? `屬性 ${slot.attribute || "—"}` : slot.mode) +
+      sevRow +
       this._kvRow("值", display.text) +
       this._kvRow("更新", slot.last_changed || "—")
     );
@@ -318,6 +407,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     );
     if (!device) return "";
     const name = device.name || device.device_id || "Device";
+    const drawerSev = severityView(device.severity, this._lang());
     const labels = Array.isArray(device.labels) ? device.labels : [];
     // M5 seam: bound alert rules render here; M6 seam: recent audit rows
     // (drawer is the single detail surface for both, docs/02 §6).
@@ -334,6 +424,9 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       `<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="${escapeHtml(name)}">` +
       "<header>" +
       `<h3>${escapeHtml(name)}</h3>` +
+      (drawerSev.level
+        ? `<span class="sev-chip">${escapeHtml(drawerSev.name)}</span>`
+        : "") +
       '<button type="button" class="icon-btn" id="drawer-close" aria-label="關閉">✕</button>' +
       "</header>" +
       '<div class="drawer-body">' +

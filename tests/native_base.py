@@ -59,14 +59,14 @@ class NativeCase(unittest.IsolatedAsyncioTestCase):
 
     # -- fixtures ---------------------------------------------------------
 
-    def make_entry(self, title: str = "Farm Center") -> ConfigEntry:
+    def make_entry(self, title: str = "Farm Center", options: dict | None = None) -> ConfigEntry:
         entry = ConfigEntry(
             version=1,
             minor_version=1,
             domain=DOMAIN,
             title=title,
             data={"schema_version": 1},
-            options={},
+            options=dict(options) if options is not None else {},
             source="user",
             unique_id=None,
             discovery_keys={},

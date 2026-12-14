@@ -72,12 +72,14 @@
           "data": {
             "label_entity": "Entity",
             "label_mode": "Display mode",
-            "label_attribute": "Attribute"
+            "label_attribute": "Attribute",
+            "label_severity": "Severity"
           },
           "data_description": {
             "label_entity": "Must belong to the monitored device.",
             "label_mode": "state = entity value, attribute = an attribute value, name_only = name only.",
-            "label_attribute": "Only used when the display mode is attribute."
+            "label_attribute": "Only used when the display mode is attribute.",
+            "label_severity": "Follow the global type rules, or pin a custom level (offline is system-owned)."
           }
         }
       },
@@ -95,6 +97,7 @@
         "invalid_labels": "The sub-label list is not valid.",
         "invalid_mode": "The display mode is not valid.",
         "invalid_payload": "The submitted data is not valid.",
+        "invalid_severity": "The severity level is not valid.",
         "name_too_long": "The display name is too long.",
         "unexpected_key": "Unexpected data was submitted."
       },
@@ -108,6 +111,53 @@
       "summary": {
         "name": "Monitoring summary"
       }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Settings tabs",
+        "description": "Choose a settings tab.",
+        "data": {
+          "options_tab": "Tab"
+        }
+      },
+      "rules": {
+        "title": "Global severity rules",
+        "description": "Rules match top-down, first hit wins; unavailable is always offline; colors apply consistently everywhere.",
+        "data": {
+          "rule_action": "Action"
+        }
+      },
+      "rule": {
+        "title": "Severity rule",
+        "data": {
+          "rule_condition_type": "Entity kind",
+          "rule_condition_value": "Condition value",
+          "rule_severity": "Severity",
+          "rule_color": "Color"
+        },
+        "data_description": {
+          "rule_condition_value": "A domain (e.g. sensor) or device_class (e.g. battery).",
+          "rule_color": "Hex color, e.g. #c62828."
+        }
+      },
+      "planned": {
+        "title": "Coming later",
+        "data": {
+          "options_tab": "Back"
+        }
+      }
+    },
+    "error": {
+      "invalid_color": "The color must be a hex color like #c62828.",
+      "invalid_condition": "The rule condition is not valid.",
+      "invalid_condition_type": "The condition type must be domain or device_class.",
+      "invalid_condition_value": "The condition value is not valid.",
+      "invalid_rule": "The rule is not valid.",
+      "invalid_rules": "The rule list is not valid.",
+      "invalid_severity": "The severity level is not valid.",
+      "unexpected_key": "Unexpected data was submitted."
     }
   }
 }

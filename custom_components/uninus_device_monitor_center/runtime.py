@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import SUBENTRY_TYPE_DEVICE
+from .const import CONF_SEVERITY_RULES, SUBENTRY_TYPE_DEVICE
 from .records import DeviceRecord, RecordError
+from .severity_rules import validate_severity_rules
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,6 +33,7 @@ class CenterRuntime:
         self.entry = entry
         self.devices: dict[str, DeviceRecord] = {}
         self.invalid_records: list[dict[str, str]] = []
+        self.severity_rules: list[dict[str, Any]] = []
         self._listeners: list[StateUpdateCallback] = []
         self.rebuild()
 
@@ -60,6 +63,20 @@ class CenterRuntime:
                 )
         self.devices = devices
         self.invalid_records = invalid
+        # Options carry the ordered global severity rules (M3). "Options
+        # contain the key" semantics: absent key → no rules (docs/03 §2.1).
+        # Options updates fire the entry's update listeners → rebuild re-reads
+        # them, so rule changes reach the snapshot feed without a reload.
+        try:
+            self.severity_rules = validate_severity_rules(
+                self.entry.options.get(CONF_SEVERITY_RULES)
+            )
+        except RecordError as err:
+            _LOGGER.warning(
+                "Invalid severity rules in entry options (%s); using no rules",
+                err.reason,
+            )
+            self.severity_rules = []
         for listener in list(self._listeners):
             listener()
 

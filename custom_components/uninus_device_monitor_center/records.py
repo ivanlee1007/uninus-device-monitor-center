@@ -23,8 +23,10 @@ from .const import (
     LABEL_ATTRIBUTE_KEY,
     LABEL_ENTITY_KEY,
     LABEL_MODE_KEY,
+    LABEL_SEVERITY_KEY,
     MAX_DEVICE_ID_LENGTH,
     MAX_NAME_LENGTH,
+    USER_SEVERITY_CHOICES,
 )
 
 ENTITY_ID_RE = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
@@ -40,7 +42,9 @@ CORE_KEYS = frozenset(
         CONF_LABELS,
     }
 )
-LABEL_KEYS = frozenset({LABEL_ENTITY_KEY, LABEL_MODE_KEY, LABEL_ATTRIBUTE_KEY})
+LABEL_KEYS = frozenset(
+    {LABEL_ENTITY_KEY, LABEL_MODE_KEY, LABEL_ATTRIBUTE_KEY, LABEL_SEVERITY_KEY}
+)
 
 
 class RecordError(ValueError):
@@ -79,10 +83,16 @@ def validate_label_payload(raw: Any) -> dict[str, Any]:
         raise RecordError(LABEL_ATTRIBUTE_KEY, "attribute_required")
     if mode != "attribute":
         attribute = None
+    # Custom severity (M3): empty/absent = follow the global type rules.
+    # ``offline`` is system-owned and never a valid custom choice.
+    severity = clean_text(raw.get(LABEL_SEVERITY_KEY)) or None
+    if severity is not None and severity not in USER_SEVERITY_CHOICES:
+        raise RecordError(LABEL_SEVERITY_KEY, "invalid_severity")
     return {
         LABEL_ENTITY_KEY: entity_id,
         LABEL_MODE_KEY: mode,
         LABEL_ATTRIBUTE_KEY: attribute,
+        LABEL_SEVERITY_KEY: severity,
     }
 
 
@@ -140,12 +150,14 @@ class LabelRecord:
     entity_id: str
     mode: str
     attribute: str | None = None
+    severity: str | None = None  # None = follow the global type rules (M3)
 
     def as_dict(self) -> dict[str, Any]:
         return {
             LABEL_ENTITY_KEY: self.entity_id,
             LABEL_MODE_KEY: self.mode,
             LABEL_ATTRIBUTE_KEY: self.attribute,
+            LABEL_SEVERITY_KEY: self.severity,
         }
 
 

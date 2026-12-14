@@ -23,8 +23,9 @@ STEP_FIELDS = {
     "user": {"name", "device_id", "rep_entity", "rep_mode", "rep_attribute"},
     "reconfigure": {"name", "device_id", "rep_entity", "rep_mode", "rep_attribute"},
     "labels": {"label_action"},
-    "label": {"label_entity", "label_mode", "label_attribute"},
+    "label": {"label_entity", "label_mode", "label_attribute", "label_severity"},
 }
+OPTIONS_STEPS = {"init", "rules", "rule", "planned"}
 EXPECTED_ERRORS = {
     "attribute_required",
     "device_already_monitored",
@@ -39,7 +40,18 @@ EXPECTED_ERRORS = {
     "invalid_labels",
     "invalid_mode",
     "invalid_payload",
+    "invalid_severity",
     "name_too_long",
+    "unexpected_key",
+}
+EXPECTED_OPTIONS_ERRORS = {
+    "invalid_color",
+    "invalid_condition",
+    "invalid_condition_type",
+    "invalid_condition_value",
+    "invalid_rule",
+    "invalid_rules",
+    "invalid_severity",
     "unexpected_key",
 }
 
@@ -58,16 +70,22 @@ def dotted_keys(node, prefix=""):
     return out
 
 
-def emitted_reasons():
-    """Collect every machine reason the code can emit, from source."""
-    reasons = set()
-    records_src = (PKG / "records.py").read_text(encoding="utf-8")
-    reasons |= set(
-        re.findall(r'RecordError\(\s*[^,]+,\s*"([a-z_]+)"\s*\)', records_src)
-    )
-    flow_src = (PKG / "config_flow.py").read_text(encoding="utf-8")
-    reasons |= set(re.findall(r'errors\[[^\]]+\]\s*=\s*"([a-z_]+)"', flow_src))
+def _reason_scan(path: Path) -> set:
+    """Collect every machine reason a source file can emit."""
+    source = path.read_text(encoding="utf-8")
+    reasons = set(re.findall(r'RecordError\(\s*[^,]+,\s*"([a-z_]+)"\s*\)', source))
+    reasons |= set(re.findall(r'errors\[[^\]]+\]\s*=\s*"([a-z_]+)"', source))
     return reasons
+
+
+def subentry_reasons() -> set:
+    """Reasons emittable by the subentry/config-flow surfaces."""
+    return _reason_scan(PKG / "records.py") | _reason_scan(PKG / "config_flow.py")
+
+
+def rules_reasons() -> set:
+    """Reasons emittable by the severity-rule model (options flow errors)."""
+    return _reason_scan(PKG / "severity_rules.py")
 
 
 class TranslationContractTests(unittest.TestCase):
@@ -117,12 +135,44 @@ class TranslationContractTests(unittest.TestCase):
                     )
 
     def test_error_keys_match_emitted_reasons_exactly(self):
-        emitted = emitted_reasons()
+        emitted = subentry_reasons()
         self.assertTrue(emitted, "source scan found no error reasons")
         for locale_name, locale in (("en", self.en), ("zh", self.zh)):
             keys = set(locale["config_subentries"]["device"]["error"])
             self.assertEqual(emitted, keys, f"{locale_name} error key drift")
         self.assertEqual(EXPECTED_ERRORS, emitted)
+
+    def test_options_error_keys_match_rule_reasons(self):
+        emitted = rules_reasons()
+        self.assertEqual(EXPECTED_OPTIONS_ERRORS, emitted)
+        for locale_name, locale in (("en", self.en), ("zh", self.zh)):
+            keys = set(locale["options"]["error"])
+            self.assertEqual(emitted, keys, f"{locale_name} options error key drift")
+
+    def test_options_steps_translated(self):
+        for locale_name, locale in (("en", self.en), ("zh", self.zh)):
+            steps = locale["options"]["step"]
+            self.assertEqual(OPTIONS_STEPS, set(steps), locale_name)
+            for step_id, step in steps.items():
+                self.assertIsInstance(step.get("title"), str, f"{locale_name} {step_id}")
+                self.assertTrue(step["title"], f"{locale_name} {step_id}")
+                self.assertTrue(step.get("data"), f"{locale_name} {step_id}.data")
+            rule_fields = steps["rule"]["data"]
+            self.assertEqual(
+                {"rule_condition_type", "rule_condition_value", "rule_severity", "rule_color"},
+                set(rule_fields),
+            )
+            for field, text in rule_fields.items():
+                self.assertTrue(text, f"{locale_name} rule.{field}")
+
+    def test_options_key_sets_identical_across_locales(self):
+        keys = {
+            "strings": dotted_keys(self.strings.get("options", {})),
+            "en": dotted_keys(self.en.get("options", {})),
+            "zh": dotted_keys(self.zh.get("options", {})),
+        }
+        self.assertEqual(keys["strings"], keys["en"])
+        self.assertEqual(keys["strings"], keys["zh"])
 
     def test_abort_reason_translated(self):
         for locale in (self.en, self.zh):

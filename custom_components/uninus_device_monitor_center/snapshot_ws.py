@@ -51,11 +51,15 @@ def async_register_snapshot_websocket(hass: Any) -> None:
                 "model": device.model,
             }
 
-        def entity_name_provider(entity_id: str) -> str | None:
+        def entity_meta_provider(entity_id: str) -> dict[str, Any] | None:
             entry = entity_registry.async_get(entity_id)
             if entry is None:
                 return None
-            return entry.name or entry.original_name
+            return {
+                "name": entry.name or entry.original_name,
+                "domain": entry.domain,
+                "device_class": entry.device_class,
+            }
 
         def state_provider(entity_id: str) -> Any:
             return hass.states.get(entity_id)
@@ -80,6 +84,9 @@ def async_register_snapshot_websocket(hass: Any) -> None:
                     entry.title,
                     list(getattr(runtime, "devices", {}).values()),
                     getattr(runtime, "invalid_records", []),
+                    # Each center carries its own ordered rules from its
+                    # entry options (absent key → empty list, M3 semantics).
+                    getattr(runtime, "severity_rules", []),
                 )
             )
         snapshot = build_snapshot(
@@ -87,7 +94,7 @@ def async_register_snapshot_websocket(hass: Any) -> None:
             device_name_provider=device_name_provider,
             state_provider=state_provider,
             can_read=can_read,
-            entity_name_provider=entity_name_provider,
+            entity_meta_provider=entity_meta_provider,
             entry_id=msg.get("entry_id"),
             device_ids=msg.get("device_ids"),
         )

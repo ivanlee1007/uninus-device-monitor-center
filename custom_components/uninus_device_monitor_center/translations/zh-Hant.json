@@ -72,12 +72,14 @@
           "data": {
             "label_entity": "Entity",
             "label_mode": "顯示方式",
-            "label_attribute": "屬性"
+            "label_attribute": "屬性",
+            "label_severity": "等級"
           },
           "data_description": {
             "label_entity": "必須屬於所選監視裝置。",
             "label_mode": "state=entity 值、attribute=屬性值、name_only=僅名稱。",
-            "label_attribute": "僅在顯示方式為 attribute 時使用。"
+            "label_attribute": "僅在顯示方式為 attribute 時使用。",
+            "label_severity": "沿用全域型別規則,或釘選自訂等級(離線為系統保留)。"
           }
         }
       },
@@ -95,6 +97,7 @@
         "invalid_labels": "子標籤清單格式不正確。",
         "invalid_mode": "顯示方式不正確。",
         "invalid_payload": "提交的資料格式不正確。",
+        "invalid_severity": "嚴重等級無效。",
         "name_too_long": "顯示名稱過長。",
         "unexpected_key": "提交了未預期的資料欄位。"
       },
@@ -108,6 +111,53 @@
       "summary": {
         "name": "監控摘要"
       }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "設定分頁",
+        "description": "選擇一個設定分頁。",
+        "data": {
+          "options_tab": "分頁"
+        }
+      },
+      "rules": {
+        "title": "全域嚴重等級規則",
+        "description": "規則由上而下匹配、取先命中;unavailable 一律為 offline;顏色全域一致。",
+        "data": {
+          "rule_action": "動作"
+        }
+      },
+      "rule": {
+        "title": "嚴重等級規則",
+        "data": {
+          "rule_condition_type": "entity 種類",
+          "rule_condition_value": "條件值",
+          "rule_severity": "等級",
+          "rule_color": "顏色"
+        },
+        "data_description": {
+          "rule_condition_value": "domain(如 sensor)或 device_class(如 battery)。",
+          "rule_color": "十六進位顏色,例如 #c62828。"
+        }
+      },
+      "planned": {
+        "title": "尚未實作",
+        "data": {
+          "options_tab": "返回"
+        }
+      }
+    },
+    "error": {
+      "invalid_color": "顏色必須是十六進位格式,例如 #c62828。",
+      "invalid_condition": "規則條件無效。",
+      "invalid_condition_type": "條件種類必須是 domain 或 device_class。",
+      "invalid_condition_value": "條件值無效。",
+      "invalid_rule": "規則資料無效。",
+      "invalid_rules": "規則清單無效。",
+      "invalid_severity": "嚴重等級無效。",
+      "unexpected_key": "提交了未預期的資料。"
     }
   }
 }

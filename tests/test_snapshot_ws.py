@@ -110,7 +110,17 @@ class SnapshotWsTests(NativeCase):
         self.assertTrue(device["rep"]["available"])
         self.assertIsNotNone(device["rep"]["last_changed"])
         self.assertFalse(device["labels"][0]["available"])  # unavailable state
-        self.assertEqual({"devices": 1, "labels": 1, "entities": 2, "invalid": 0}, center["counts"])
+        # M3: severity rides along — no rules configured, so the readable
+        # rep is normal and the unavailable label/device aggregate to offline.
+        self.assertEqual("normal", device["rep"]["severity"]["level"])
+        self.assertEqual("no_rule", device["rep"]["severity"]["reason"])
+        self.assertEqual("offline", device["labels"][0]["severity"]["level"])
+        self.assertEqual("offline", device["severity"]["level"])
+        self.assertEqual(
+            {"devices": 1, "labels": 1, "entities": 2, "invalid": 0,
+             "severity": {"normal": 0, "info": 0, "warning": 0, "critical": 0, "offline": 1}},
+            center["counts"],
+        )
         self.assertEqual(center["counts"], result["totals"])
 
     async def test_restricted_user_never_sees_unreadable_slots(self):
@@ -159,6 +169,38 @@ class SnapshotWsTests(NativeCase):
             {second.entry_id}, {c["entry_id"] for c in result["centers"] if c["devices"]}
         )
         self.assertEqual(1, result["totals"]["devices"])
+
+    async def test_rules_from_options_reach_the_feed(self):
+        entry = self.make_entry(
+            "Rule Center",
+            options={
+                "severity_rules": [
+                    {
+                        "condition": {"type": "domain", "value": "sensor"},
+                        "severity": "warning",
+                        "color": "#ef6c00",
+                    }
+                ]
+            },
+        )
+        dev = self.make_device(entry, "dev-r")
+        ent = self.make_entity(dev, "r1")
+        self.add_subentry(entry, self.payload(dev.id, ent.entity_id))
+        self.hass.states.async_set(ent.entity_id, "on")
+        self.hass.data[DOMAIN][entry.entry_id] = CenterRuntime(self.hass, entry)
+        connection, output = self.connect(StubUser())
+        response = await self.request(
+            connection,
+            output,
+            {"id": 7, "type": WS_TYPE_SNAPSHOT, "entry_id": entry.entry_id},
+        )
+        self.assertTrue(response["success"], response)
+        device = response["result"]["centers"][0]["devices"][0]
+        severity = device["rep"]["severity"]
+        self.assertEqual("warning", severity["level"])
+        self.assertEqual("#ef6c00", severity["color"])
+        self.assertEqual("rule_matched#0", severity["reason"])
+        self.assertEqual("warning", device["severity"]["level"])
 
     async def test_invalid_schema_is_rejected(self):
         connection, output = self.connect(StubUser())

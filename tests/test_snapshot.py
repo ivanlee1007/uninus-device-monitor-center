@@ -93,12 +93,15 @@ class ProjectEntityTests(unittest.TestCase):
         slot = project_entity("sensor.a", "state", None, lambda eid: None, lambda eid: True)
         self.assertEqual(
             {"entity_id": "sensor.a", "entity_name": None, "mode": "state", "attribute": None,
-             "value": None, "available": False, "last_changed": None},
+             "value": None, "available": False, "last_changed": None,
+             "severity": {"level": "offline", "color": "#78909c", "reason": "state_missing"}},
             slot,
         )
         state = SimpleNamespace(state="unavailable", attributes={}, last_changed=_AWARE)
         slot = project_entity("sensor.a", "state", None, lambda eid: state, lambda eid: True)
         self.assertFalse(slot["available"])
+        self.assertEqual("offline", slot["severity"]["level"])
+        self.assertEqual("state_unavailable", slot["severity"]["reason"])
 
     def test_modes_and_attribute_extraction(self):
         state = SimpleNamespace(
@@ -119,6 +122,9 @@ class ProjectEntityTests(unittest.TestCase):
         )
         self.assertIsNone(name_slot["value"])
         self.assertEqual(_AWARE.isoformat(), state_slot["last_changed"])
+        # No rules configured → readable state is normal (never "unknown-as-off").
+        self.assertEqual("normal", state_slot["severity"]["level"])
+        self.assertEqual("no_rule", state_slot["severity"]["reason"])
 
 
 class ProjectDeviceTests(unittest.TestCase):
@@ -151,7 +157,11 @@ class BuildSnapshotTests(unittest.TestCase):
             device_name_provider=device_name_provider,
             state_provider=lambda eid: self.state,
             can_read=lambda eid: True,
-            entity_name_provider=lambda eid: f"name-{eid}",
+            entity_meta_provider=lambda eid: {
+                "name": f"name-{eid}",
+                "domain": eid.split(".")[0],
+                "device_class": None,
+            },
         )
 
     def _centers(self):
@@ -160,8 +170,8 @@ class BuildSnapshotTests(unittest.TestCase):
         )
         invalid = [{"subentry_id": "bad", "reason": "invalid_mode"}]
         return [
-            ("entry-b", "第二中心", [record], []),
-            ("entry-a", "第一中心", [make_record(subentry_id="sub-0")], invalid),
+            ("entry-b", "第二中心", [record], [], []),
+            ("entry-a", "第一中心", [make_record(subentry_id="sub-0")], invalid, []),
         ]
 
     def test_full_projection_and_totals(self):
@@ -170,7 +180,9 @@ class BuildSnapshotTests(unittest.TestCase):
         self.assertEqual(_AWARE.isoformat(), snapshot["generated_at"])
         self.assertEqual(["entry-a", "entry-b"], [c["entry_id"] for c in snapshot["centers"]])
         self.assertEqual(
-            {"devices": 2, "labels": 1, "entities": 3, "invalid": 1}, snapshot["totals"]
+            {"devices": 2, "labels": 1, "entities": 3, "invalid": 1,
+             "severity": {"normal": 2, "info": 0, "warning": 0, "critical": 0, "offline": 0}},
+            snapshot["totals"],
         )
         first = snapshot["centers"][0]["devices"][0]
         self.assertEqual("sensor.a", first["rep"]["entity_id"])
@@ -204,6 +216,114 @@ class BuildSnapshotTests(unittest.TestCase):
         center_b = snapshot["centers"][1]
         self.assertEqual([], center_b["devices"][0]["labels"])
         self.assertEqual(1, center_b["counts"]["entities"])  # rep only
+
+
+class SeverityProjectionTests(unittest.TestCase):
+    """M3: each center's ordered rules drive slot + device severity."""
+
+    def setUp(self):
+        self.state = SimpleNamespace(state="on", attributes={"battery": 5}, last_changed=_AWARE)
+        self.providers = dict(
+            device_name_provider=lambda did: {
+                "name": "UM-R2001A_40", "manufacturer": "UNiNUS", "model": None,
+            },
+            state_provider=lambda eid: self.state,
+            can_read=lambda eid: True,
+            entity_meta_provider=lambda eid: {
+                "name": f"name-{eid}",
+                "domain": eid.split(".")[0],
+                "device_class": None,
+            },
+        )
+
+    @staticmethod
+    def _rule(cond_type, value, severity="warning", color="#ef6c00"):
+        return {
+            "condition": {"type": cond_type, "value": value},
+            "severity": severity,
+            "color": color,
+        }
+
+    def _build(self, record, rules=(), **provider_over):
+        providers = {**self.providers, **provider_over}
+        return build_snapshot(
+            [("entry-a", "A", [record], [], list(rules))], now=_AWARE, **providers
+        )
+
+    def test_domain_rule_first_hit_and_device_aggregation(self):
+        rules = [
+            self._rule("domain", "sensor", "warning"),
+            self._rule("domain", "sensor", "critical", "#c62828"),  # shadowed
+        ]
+        device = self._build(make_record(), rules)["centers"][0]["devices"][0]
+        rep_sev = device["rep"]["severity"]
+        self.assertEqual("warning", rep_sev["level"])
+        self.assertEqual("#ef6c00", rep_sev["color"])
+        self.assertEqual("rule_matched#0", rep_sev["reason"])
+        self.assertEqual("warning", device["severity"]["level"])
+        self.assertEqual("#ef6c00", device["severity"]["color"])
+
+    def test_device_class_rule_matches_registry_meta(self):
+        rules = [self._rule("device_class", "battery", "critical", "#c62828")]
+        meta = lambda eid: {  # noqa: E731 - fixture lambda
+            "name": eid, "domain": "sensor", "device_class": "battery",
+        }
+        device = self._build(make_record(), rules, entity_meta_provider=meta)[
+            "centers"
+        ][0]["devices"][0]
+        self.assertEqual("critical", device["rep"]["severity"]["level"])
+        self.assertEqual("rule_matched#0", device["rep"]["severity"]["reason"])
+
+    def test_unavailable_overrides_rules_and_custom_levels(self):
+        states = {"sensor.a": "on", "sensor.b": "unavailable"}
+        provider = lambda eid: SimpleNamespace(  # noqa: E731 - fixture lambda
+            state=states.get(eid, "on"), attributes={}, last_changed=_AWARE
+        )
+        rules = [self._rule("domain", "sensor", "warning")]
+        record = make_record(
+            labels=(
+                LabelRecord(
+                    entity_id="sensor.b", mode="state", attribute=None, severity="critical"
+                ),
+            )
+        )
+        device = self._build(record, rules, state_provider=provider)["centers"][0][
+            "devices"
+        ][0]
+        label_sev = device["labels"][0]["severity"]
+        self.assertEqual("offline", label_sev["level"])  # custom critical loses
+        self.assertEqual("state_unavailable", label_sev["reason"])
+        self.assertEqual("offline", device["severity"]["level"])  # worst wins
+
+    def test_custom_label_severity_when_readable(self):
+        record = make_record(
+            labels=(
+                LabelRecord(
+                    entity_id="sensor.b", mode="state", attribute=None, severity="warning"
+                ),
+            )
+        )
+        device = self._build(record)["centers"][0]["devices"][0]
+        label_sev = device["labels"][0]["severity"]
+        self.assertEqual("warning", label_sev["level"])
+        self.assertEqual("label_custom", label_sev["reason"])
+        self.assertEqual("#ef6c00", label_sev["color"])  # canonical palette
+
+    def test_filtered_slots_carry_no_severity(self):
+        rules = [self._rule("domain", "sensor", "warning")]
+        snapshot = self._build(
+            make_record(
+                labels=(
+                    LabelRecord(entity_id="sensor.b", mode="state", attribute=None),
+                )
+            ),
+            rules,
+            can_read=lambda eid: eid == "sensor.a",
+        )
+        device = snapshot["centers"][0]["devices"][0]
+        self.assertEqual([], device["labels"])
+        self.assertEqual("warning", device["rep"]["severity"]["level"])
+        self.assertEqual(1, snapshot["totals"]["severity"]["warning"])
 
 
 if __name__ == "__main__":

@@ -276,6 +276,90 @@ test("center selector switches the projected center", async () => {
   assert.doesNotMatch(card.shadowRoot.innerHTML, /水桶 1</);
 });
 
+// -- M3: severity rendering (docs/02 §6 套用地點) ---------------------------
+
+function severityFixture(level, color) {
+  return {level, color, reason: "rule_matched#0"};
+}
+
+test("severity lands on sub-card edge, level chip, rep value, label dot, KPI and drawer", async () => {
+  const card = newCard({});
+  const device = makeDevice(1, {severity: severityFixture("warning", "#ef6c00")});
+  device.rep.severity = severityFixture("warning", "#ef6c00");
+  device.labels[0].severity = {level: "info", color: "#0288d1", reason: "label_custom"};
+  const snapshot = makeSnapshot([device]);
+  snapshot.centers[0].counts.severity = {normal: 0, info: 0, warning: 1, critical: 0, offline: 0};
+  snapshot.totals.severity = snapshot.centers[0].counts.severity;
+  card.hass = makeHass(snapshot);
+  await settle();
+  let html = card.shadowRoot.innerHTML;
+  // sub-card top edge + head dot carry the rule color
+  assert.match(html, /border-top: 3px solid #ef6c00/);
+  assert.match(html, /class="dot" style="background:#ef6c00"/);
+  // level chip uses the i18n name (fixture hass has no language → en)
+  assert.match(html, /sev-chip">Warning</);
+  // rep value colored
+  assert.match(html, /card-value value" style="color:#ef6c00/);
+  // label chip dot uses the label's own severity color
+  assert.match(html, /class="dot" style="background:#0288d1"/);
+  // KPI severity breakdown chip (non-zero levels only)
+  assert.match(html, /<b>1<\/b> Warning/);
+  assert.doesNotMatch(html, /<b>0<\/b> Normal/);
+  // drawer: header chip + rep severity row
+  card.shadowRoot.querySelector(".device-card").click();
+  html = card.shadowRoot.innerHTML;
+  assert.match(html, /<h3>水桶 1<\/h3><span class="sev-chip">Warning<\/span>/);
+  assert.match(html, /<dt>等級<\/dt><dd><span class="dot" style="background:#ef6c00"><\/span> Warning<\/dd>/);
+});
+
+test("invalid payload colors fall back to the canonical palette, never raw", async () => {
+  const card = newCard({});
+  const evil = 'red" style="background:url(evil)';
+  const device = makeDevice(1, {severity: severityFixture("warning", evil)});
+  device.rep.severity = severityFixture("warning", evil);
+  card.hass = makeHass(makeSnapshot([device]));
+  await settle();
+  const html = card.shadowRoot.innerHTML;
+  assert.doesNotMatch(html, /url\(evil/, "raw color must never reach markup");
+  assert.doesNotMatch(html, /background:url/, "raw color must never reach markup");
+  // canonical palette fallback for the level
+  assert.match(html, /border-top: 3px solid #ef6c00/);
+  assert.equal(global.window.__xss, undefined);
+});
+
+test("unknown severity levels render neutral (availability fallback)", async () => {
+  const card = newCard({});
+  const device = makeDevice(1, {severity: {level: "bogus", color: "#ffffff", reason: "x"}});
+  device.rep.severity = {level: "bogus", color: "#ffffff", reason: "x"};
+  card.hass = makeHass(makeSnapshot([device]));
+  await settle();
+  const html = card.shadowRoot.innerHTML;
+  assert.doesNotMatch(html, /border-top: 3px solid/);
+  assert.doesNotMatch(html, /class="sev-chip"/);  // CSS text alone must not count
+  assert.match(html, /dot-ok|dot-bad/, "M2 availability dot fallback stays");
+});
+
+test("severity names follow the hass language", async () => {
+  const { Card } = installHarness();
+  const card = new Card();
+  card.setConfig({});
+  const device = makeDevice(1, {severity: severityFixture("critical", "#c62828")});
+  device.rep.severity = severityFixture("critical", "#c62828");
+  const snapshot = makeSnapshot([device]);
+  snapshot.centers[0].counts.severity = {normal: 0, info: 0, warning: 0, critical: 1, offline: 0};
+  const hass = {calls: [], language: "zh-TW", callWS: async () => snapshot};
+  card.hass = hass;
+  await settle();
+  assert.match(card.shadowRoot.innerHTML, /sev-chip">嚴重</);
+  assert.match(card.shadowRoot.innerHTML, /<b>1<\/b> 嚴重/);
+  const hassEn = {calls: [], language: "en", callWS: async () => snapshot};
+  const card2 = new Card();
+  card2.setConfig({});
+  card2.hass = hassEn;
+  await settle();
+  assert.match(card2.shadowRoot.innerHTML, /sev-chip">Critical</);
+});
+
 test("resize observer drives the narrow/wide width profile from card dimensions", () => {
   const card = newCard({});
   card.connectedCallback();

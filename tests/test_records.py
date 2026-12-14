@@ -123,7 +123,9 @@ class LabelValidationTests(unittest.TestCase):
             label(entity_id=" sensor.beta ", mode=" attribute ", attribute=" unit ")
         )
         self.assertEqual(
-            {"entity_id": "sensor.beta", "mode": "attribute", "attribute": "unit"}, out
+            {"entity_id": "sensor.beta", "mode": "attribute", "attribute": "unit",
+             "severity": None},
+            out,
         )
 
     def test_attribute_dropped_outside_attribute_mode(self):
@@ -143,8 +145,40 @@ class LabelValidationTests(unittest.TestCase):
 
     def test_unknown_key(self):
         with self.assertRaises(RecordError) as ctx:
-            validate_label_payload(label(severity="critical"))
+            validate_label_payload(label(bogus=1))
         self.assertEqual("unexpected_key", ctx.exception.reason)
+
+    # -- M3: custom severity (docs/02 §6 沿用型別規則/自訂等級) -------------
+
+    def test_severity_defaults_to_inherit(self):
+        self.assertIsNone(validate_label_payload(label())["severity"])
+        self.assertIsNone(validate_label_payload(label(severity="   "))["severity"])
+
+    def test_severity_custom_normalized(self):
+        out = validate_label_payload(label(severity=" warning "))
+        self.assertEqual("warning", out["severity"])
+
+    def test_severity_offline_is_system_owned(self):
+        with self.assertRaises(RecordError) as ctx:
+            validate_label_payload(label(severity="offline"))
+        self.assertEqual("severity", ctx.exception.field)
+        self.assertEqual("invalid_severity", ctx.exception.reason)
+
+    def test_severity_unknown_value_rejected(self):
+        with self.assertRaises(RecordError) as ctx:
+            validate_label_payload(label(severity="apocalypse"))
+        self.assertEqual("invalid_severity", ctx.exception.reason)
+
+    def test_stored_payload_without_severity_still_parses(self):
+        # M1/M2 stored labels predate the severity key → inherit (None).
+        record = DeviceRecord.from_subentry(
+            ULID,
+            "T",
+            validate_core_payload(
+                core(labels=[{"entity_id": "sensor.beta", "mode": "state"}])
+            ),
+        )
+        self.assertIsNone(record.labels[0].severity)
 
 
 class DeviceRecordTests(unittest.TestCase):
@@ -187,9 +221,17 @@ class DeviceRecordTests(unittest.TestCase):
             ULID, "T", validate_core_payload(core(labels=[label()]))
         )
         self.assertEqual(
-            {"entity_id": "sensor.beta", "mode": "state", "attribute": None},
+            {"entity_id": "sensor.beta", "mode": "state", "attribute": None,
+             "severity": None},
             record.labels[0].as_dict(),
         )
+
+    def test_label_record_carries_severity(self):
+        record = DeviceRecord.from_subentry(
+            ULID, "T", validate_core_payload(core(labels=[label(severity="warning")]))
+        )
+        self.assertEqual("warning", record.labels[0].severity)
+        self.assertEqual("warning", record.labels[0].as_dict()["severity"])
 
 
 if __name__ == "__main__":
