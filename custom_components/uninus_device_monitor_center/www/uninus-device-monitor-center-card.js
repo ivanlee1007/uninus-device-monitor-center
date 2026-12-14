@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.2";
+const CARD_VERSION = "0.8.3";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -1399,9 +1399,52 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       this._settingsHtml(center) +
       "</div>";
 
+    // Focus preservation: re-rendering rebuilds the whole shadow DOM, which
+    // would drop focus from a settings-overlay form control the user is using
+    // (e.g. right after picking a <select> option, or when a background
+    // snapshot refresh lands mid-edit). Capture a stable identity before the
+    // rebuild and restore focus (and caret) to the matching element after.
+    let focusSel = null;
+    let caretStart = null;
+    let caretEnd = null;
+    const active = root.activeElement;
+    if (active && typeof active.getAttribute === "function") {
+      const field = active.getAttribute("data-setfield");
+      const labelfield = active.getAttribute("data-setlabelfield");
+      const audit = active.getAttribute("data-setaudit");
+      if (field) focusSel = `[data-setfield="${field}"]`;
+      else if (labelfield) {
+        const row =
+          typeof active.closest === "function"
+            ? active.closest("[data-label-index]")
+            : null;
+        if (row) {
+          focusSel = `[data-label-index="${row.dataset.labelIndex}"] [data-setlabelfield="${labelfield}"]`;
+        }
+      } else if (audit) focusSel = `[data-setaudit="${audit}"]`;
+      if (focusSel && typeof active.selectionStart === "number") {
+        caretStart = active.selectionStart;
+        caretEnd = active.selectionEnd;
+      }
+    }
+
     root.innerHTML = `<style>${STYLES}</style>${html}`;
     this._wire(root);
     this._applyWidthProfile();
+
+    if (focusSel) {
+      const el = root.querySelector(focusSel);
+      if (el && typeof el.focus === "function") {
+        el.focus();
+        if (caretStart !== null && typeof el.setSelectionRange === "function") {
+          try {
+            el.setSelectionRange(caretStart, caretEnd);
+          } catch (e) {
+            /* input type without selection support — ignore */
+          }
+        }
+      }
+    }
   }
 
   _wire(root) {

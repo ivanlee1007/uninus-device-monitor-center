@@ -80,3 +80,8 @@ jobs:
           CHROME_PATH: ${{ steps.chrome.outputs.path }}
           REQUIRE_BROWSER: "1"
         run: node --test tests/card.geometry.test.cjs
+      - name: Card browser focus-preservation tests (fail closed)
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.path }}
+          REQUIRE_BROWSER: "1"
+        run: node --test tests/card.focus.test.cjs

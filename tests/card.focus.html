@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><title>card focus-preservation harness</title></head>
+<body>
+<div id="host"></div>
+<script src="../custom_components/uninus_device_monitor_center/www/uninus-device-monitor-center-card.js"></script>
+<script>
+// Real-DOM regression harness for the settings-overlay focus-preservation fix
+// (_render captures the focused data-set* control and restores it after the
+// shadow-DOM rebuild). Mirrors the card.geometry.html publish pattern: the
+// node runner (card.focus.test.cjs) reads results via chrome --dump-dom from
+// a base64 data-focus attribute (or a data-failure attribute) on the html element.
+(function () {
+  const publish = (obj) =>
+    document.documentElement.setAttribute(
+      "data-focus",
+      btoa(unescape(encodeURIComponent(JSON.stringify(obj))))
+    );
+  const fail = (err) =>
+    document.documentElement.setAttribute(
+      "data-failure",
+      String((err && err.stack) || err).slice(0, 500)
+    );
+
+  const SNAPSHOT = {
+    schema_version: 1, generated_at: "2026-12-14T09:00:00+08:00",
+    centers: [{
+      entry_id: "entry-test", title: "測試中心",
+      counts: { devices: 2, labels: 0, entities: 2, invalid: 0, alerts: 0, severity: { normal: 2 } },
+      devices: [
+        { subentry_id: "sub-1", name: "水桶1", device_id: "dev1", device_name: "device-one",
+          severity: { level: "normal" }, group_id: "grp-1", group: { id: "grp-1", name: "群組一" },
+          rep: { entity_id: "sensor.a", entity_name: "感測A", mode: "state", value: "1", unit: "", available: true, last_changed: "2026-12-14T09:00:00+08:00" },
+          labels: [], alerts: { active: 0 }, audit: { rows: [] } },
+        { subentry_id: "sub-2", name: "水桶2", device_id: "dev2", device_name: "device-two",
+          severity: { level: "normal" }, group_id: "", group: null,
+          rep: { entity_id: "sensor.b", entity_name: "感測B", mode: "state", value: "2", unit: "", available: true, last_changed: "2026-12-14T09:00:00+08:00" },
+          labels: [], alerts: { active: 0 }, audit: { rows: [] } }
+      ],
+      settings: { severity_rules: [], alert_rules: [], groups: { "grp-1": { name: "群組一" } } }
+    }],
+    totals: { devices: 2, labels: 0, entities: 2, invalid: 0, alerts: 0, severity: { normal: 2 } }
+  };
+  const hass = {
+    language: "zh-Hant",
+    callWS: () => Promise.resolve(SNAPSHOT),
+    callService: () => Promise.resolve(),
+    services: { uninus_device_monitor_center: {}, notify: { services: {} }, script: { services: {} }, homeassistant: { services: {} } },
+    devices: [ { device_id: "dev1", name: "Device One" }, { device_id: "dev2", name: "Device Two" } ],
+    entities: [
+      { entity_id: "sensor.a", device_id: "dev1", name: "Sensor A" },
+      { entity_id: "sensor.b", device_id: "dev2", name: "Sensor B" }
+    ],
+    connection: { sendMessagePromise: () => Promise.resolve() },
+    config: { version: "2026.12.2" }
+  };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const results = [];
+  const check = (name, pass, detail) => results.push({ name, pass: !!pass, detail: detail || "" });
+
+  const el = document.createElement("uninus-device-monitor-center-card");
+  try { el.setConfig({ type: "custom:uninus-device-monitor-center-card" }); } catch (e) { /* first paint */ }
+  document.getElementById("host").appendChild(el);
+
+  (async function run() {
+    el.hass = hass;
+    await sleep(600); // debounce + snapshot fetch + render
+    let sr = el.shadowRoot;
+    check("card rendered", sr && sr.querySelectorAll(".device-card").length === 2,
+      "cards=" + (sr ? sr.querySelectorAll(".device-card").length : "n/a"));
+
+    el._openSettings();
+    await sleep(40);
+    el._settingsAction("add-device");
+    await sleep(40);
+    sr = el.shadowRoot;
+    const devSel = sr.querySelector('[data-setfield="device_id"]');
+    check("device form + device_id select present", !!devSel);
+    if (!devSel) { publish({ passed: 0, total: results.length, results }); return; }
+
+    // T1 — selecting a device re-renders (dependent entity list); focus survives.
+    devSel.focus();
+    check("T1 pre: device_id focused", sr.activeElement === devSel,
+      "active=" + (sr.activeElement && sr.activeElement.dataset.setfield));
+    devSel.value = "dev1";
+    devSel.dispatchEvent(new Event("change", { bubbles: true }));
+    await sleep(40);
+    sr = el.shadowRoot;
+    const devSel2 = sr.querySelector('[data-setfield="device_id"]');
+    check("T1 focus preserved after device_id change-render", sr.activeElement === devSel2,
+      "active=" + (sr.activeElement ? (sr.activeElement.dataset.setfield || sr.activeElement.tagName) : "null"));
+
+    // T2 — rep_mode re-render (attribute field toggles); focus survives.
+    const modeSel = sr.querySelector('[data-setfield="rep_mode"]');
+    check("T2 rep_mode select present", !!modeSel);
+    if (modeSel) {
+      modeSel.focus();
+      modeSel.value = "attribute";
+      modeSel.dispatchEvent(new Event("change", { bubbles: true }));
+      await sleep(40);
+      sr = el.shadowRoot;
+      const modeSel2 = sr.querySelector('[data-setfield="rep_mode"]');
+      check("T2 focus preserved after rep_mode change", sr.activeElement === modeSel2,
+        "active=" + (sr.activeElement ? (sr.activeElement.dataset.setfield || sr.activeElement.tagName) : "null"));
+      check("T2 attribute field shown", !!sr.querySelector('[data-setfield="rep_attribute"]'));
+    }
+
+    // T3 — a background snapshot refresh re-render while typing; focus + value + caret survive.
+    const nameInput = sr.querySelector('[data-setfield="name"]');
+    check("T3 name input present", !!nameInput);
+    if (nameInput) {
+      nameInput.focus();
+      nameInput.value = "my device";
+      nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+      el._render(); // simulate background refresh
+      await sleep(30);
+      sr = el.shadowRoot;
+      const nameInput2 = sr.querySelector('[data-setfield="name"]');
+      check("T3 focus preserved after background _render", sr.activeElement === nameInput2,
+        "active=" + (sr.activeElement ? (sr.activeElement.dataset.setfield || sr.activeElement.tagName) : "null"));
+      check("T3 value + caret preserved",
+        nameInput2 && nameInput2.value === "my device" && nameInput2.selectionStart === nameInput2.value.length,
+        nameInput2 ? "val=" + nameInput2.value + " sel=" + nameInput2.selectionStart + "/" + nameInput2.value.length : "n/a");
+    }
+
+    // T4 — form state persists across the re-renders.
+    check("T4 device_id value persisted", el._deviceForm && el._deviceForm.device_id === "dev1",
+      "device_id=" + (el._deviceForm && el._deviceForm.device_id));
+    check("T4 name value persisted", el._deviceForm && el._deviceForm.name === "my device",
+      "name=" + (el._deviceForm && el._deviceForm.name));
+
+    publish({ passed: results.filter((r) => r.pass).length, total: results.length, results });
+  })().catch(fail);
+})();
+</script>
+</body>
+</html>
