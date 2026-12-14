@@ -215,7 +215,7 @@ test("empty states render guidance and the settings button navigates", async () 
   let buttons = card.shadowRoot.querySelectorAll("#open-settings");
   assert.ok(buttons.length >= 1);
   buttons[0].click();
-  assert.deepEqual(assigned, ["/config/integrations"]);
+  assert.deepEqual(assigned, ["/config/integrations/integration/uninus_device_monitor_center"]);
 
   // Center exists but has no devices → add-device guidance (settings stays reachable).
   const other = newCard({});
@@ -228,7 +228,10 @@ test("empty states render guidance and the settings button navigates", async () 
   assert.equal(stateButtons.length, 1, "prominent state settings button");
   assert.ok(other.shadowRoot.querySelectorAll("#open-settings").length >= 1, "head settings button");
   stateButtons[0].click();
-  assert.deepEqual(assigned, ["/config/integrations", "/config/integrations"]);
+  assert.deepEqual(assigned, [
+    "/config/integrations/integration/uninus_device_monitor_center",
+    "/config/integrations/integration/uninus_device_monitor_center",
+  ]);
 });
 
 test("fifty devices all render as sub-cards", async () => {

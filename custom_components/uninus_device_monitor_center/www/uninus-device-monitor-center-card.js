@@ -1,11 +1,11 @@
-const CARD_VERSION = "0.7.2";
+const CARD_VERSION = "0.7.3";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
 // Known display modes; anything else falls back to the default (docs/03 §4).
 const KNOWN_DISPLAY_MODES = [DISPLAY_MODE_GRID, DISPLAY_MODE_WALL];
 const DEFAULT_DISPLAY_MODE = DISPLAY_MODE_GRID;
-const SETTINGS_PATH = "/config/integrations";
+const SETTINGS_PATH = "/config/integrations/integration/uninus_device_monitor_center";
 const FETCH_DEBOUNCE_MS = 250;
 const NARROW_WIDTH = 560;
 // M4 arrange mode: the order persists through the integration service

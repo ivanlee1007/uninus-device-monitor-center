@@ -38,6 +38,7 @@ from .const import (
     ACTION_AUDIT_EXPORT,
     ACTION_AUDIT_FILTER,
     ACTION_DELETE_PREFIX,
+    ACTION_DEVICE_PREFIX,
     ACTION_DONE,
     ACTION_EDIT_PREFIX,
     ACTION_MOVE_DOWN_PREFIX,
@@ -75,6 +76,7 @@ from .const import (
     CONF_AUDIT_RETENTION,
     CONF_AUDIT_RETENTION_DAYS,
     CONF_AUDIT_SEVERITY,
+    CONF_DEVICE_ACTION,
     CONF_DEVICE_ID,
     CONF_GROUP_ACTION,
     CONF_GROUP_ID,
@@ -130,7 +132,7 @@ from .const import (
     SUBENTRY_TYPE_DEVICE,
     USER_SEVERITY_CHOICES,
 )
-from .groups import validate_groups
+from .groups import group_name_for, validate_groups
 from .records import RecordError, clean_text, validate_core_payload, validate_label_payload
 from .severity_rules import validate_severity_rule, validate_severity_rules
 
@@ -208,8 +210,19 @@ _OPTIONS_TEXT = {
         "alerts": "🔔 Alert rules",
         "groups": "🏷️ Group labels",
         "audit": "📋 Audit log",
-        "planned_back": "← Back to tabs",
-        "planned_devices": "Devices & sub-cards are managed on this integration's subentry pages.",
+        "back_to_tabs": "← Back to tabs",
+        "devices_manage_hint": (
+            "Add / edit / remove monitored devices on the integration page "
+            "(Settings → Devices & services → UNiNUS Device Monitoring Center)"
+        ),
+        "devices_empty": "No monitored devices yet — add one on the integration page",
+        "no_group": "No group",
+        "sublabels": "sub-labels",
+        "mode_state": "state",
+        "mode_attribute": "attribute",
+        "mode_name_only": "name only",
+        "severity_inherit": "inherit kind rules",
+        "device_back": "← Back to device list",
         "add_rule": "＋ Add rule",
         "done": "✔ Done and save",
         "delete": "Delete",
@@ -234,8 +247,19 @@ _OPTIONS_TEXT = {
         "alerts": "🔔 告警規則",
         "groups": "🏷️ 群組標籤",
         "audit": "📋 稽核記錄",
-        "planned_back": "← 返回分頁",
-        "planned_devices": "裝置與子卡在本整合頁面的 subentry 管理(新增/編輯監視裝置)。",
+        "back_to_tabs": "← 返回分頁",
+        "devices_manage_hint": (
+            "新增/編輯/刪除監視裝置:至整合頁面"
+            "(設定 → 設備與服務 → UNiNUS 設備監控中心)"
+        ),
+        "devices_empty": "尚無監視裝置 — 至整合頁面新增",
+        "no_group": "無群組",
+        "sublabels": "子標籤",
+        "mode_state": "狀態",
+        "mode_attribute": "屬性",
+        "mode_name_only": "僅名稱",
+        "severity_inherit": "沿用型別規則",
+        "device_back": "← 返回裝置清單",
         "add_rule": "＋ 新增規則",
         "done": "✔ 完成並儲存",
         "delete": "刪除",
@@ -694,19 +718,21 @@ class DeviceSubentryFlow(ConfigSubentryFlow):
 class CenterOptionsFlow(OptionsFlow):
     """Native five-tab options menu (docs/02 §9).
 
-    M3 implements the global severity rules tab; the other four tabs navigate
-    to a one-step notice naming their milestone and returning to the menu.
-    Rules live in the entry options under ``severity_rules`` (ordered list,
-    first hit wins). Saving MERGES into the existing options so keys written
-    by other tabs are never dropped (docs/03 §2.1 "options contain the key").
-    Cancelling writes nothing (native abort).
+    All five tabs are live. The devices tab is a read-only overview: device
+    management (add/edit/remove) is native on the integration page's subentry
+    UI — an options flow cannot create or delete subentries, so the tab lists
+    the current devices and points there. Rules live in the entry options
+    under ``severity_rules`` (ordered list, first hit wins). Saving MERGES
+    into the existing options so keys written by other tabs are never dropped
+    (docs/03 §2.1 "options contain the key"). Cancelling writes nothing
+    (native abort).
     """
 
     def __init__(self) -> None:
         self._rules: list[dict[str, Any]] | None = None
         self._alerts: list[dict[str, Any]] | None = None
         self._edit_index: int | None = None
-        self._planned_tab: str = OPTIONS_TAB_DEVICES
+        self._device_index: int | None = None
         # M6: groups tab + audit tab session state.
         self._groups: dict[str, Any] | None = None
         self._edit_group_id: str | None = None
@@ -735,7 +761,7 @@ class CenterOptionsFlow(OptionsFlow):
                 self._rules = []
         return self._rules
 
-    # -- menu + planned tabs ----------------------------------------------
+    # -- menu + devices tab -------------------------------------------------
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
         """Menu of the five settings tabs (docs/02 §9)."""
@@ -750,8 +776,7 @@ class CenterOptionsFlow(OptionsFlow):
             if tab == OPTIONS_TAB_AUDIT:
                 return await self.async_step_audit()
             if tab == OPTIONS_TAB_DEVICES:
-                self._planned_tab = tab
-                return await self.async_step_planned()
+                return await self.async_step_devices()
             return await self.async_step_init()
         labels = self._text
         options = [
@@ -770,28 +795,127 @@ class CenterOptionsFlow(OptionsFlow):
         )
         return self.async_show_form(step_id="init", data_schema=schema)
 
-    async def async_step_planned(self, user_input: dict[str, Any] | None = None):
-        """One-step notice for tabs that land in a later milestone."""
+    def _device_records(self) -> list[dict[str, Any]]:
+        """Read-only view of the entry's device subentries (display only)."""
+        records: list[dict[str, Any]] = []
+        for subentry in self.config_entry.subentries.values():
+            data = subentry.data if isinstance(subentry.data, Mapping) else {}
+            labels = data.get(CONF_LABELS)
+            records.append(
+                {
+                    "title": subentry.title or str(data.get(CONF_NAME) or ""),
+                    "rep_entity": str(data.get(CONF_REP_ENTITY) or ""),
+                    "rep_mode": str(data.get(CONF_REP_MODE) or ""),
+                    "rep_attribute": str(data.get(CONF_REP_ATTRIBUTE) or ""),
+                    "group_id": data.get(CONF_GROUP_ID),
+                    "labels": (
+                        [item for item in labels if isinstance(item, Mapping)]
+                        if isinstance(labels, list)
+                        else []
+                    ),
+                }
+            )
+        return records
+
+    async def async_step_devices(self, user_input: dict[str, Any] | None = None):
+        """Device overview; add/edit/remove is native on the integration page.
+
+        An options flow cannot create or delete subentries, so this tab is a
+        read-only list plus guidance to the integration page's subentry UI
+        (docs/02 §9.1 as adapted in M7).
+        """
+        records = self._device_records()
         if user_input is not None:
+            action = user_input.get(CONF_DEVICE_ACTION) or ""
+            if action.startswith(ACTION_DEVICE_PREFIX):
+                index = parse_action_index(action, ACTION_DEVICE_PREFIX)
+                if index is not None and 0 <= index < len(records):
+                    self._device_index = index
+                    return await self.async_step_device_detail()
+                return await self.async_step_devices()
             return await self.async_step_init()
-        note = {
-            OPTIONS_TAB_DEVICES: "planned_devices",
-        }.get(self._planned_tab, "planned_devices")
+        text = self._text
+        first = text["devices_manage_hint"] if records else text["devices_empty"]
+        options: list[dict[str, str]] = [
+            {"value": ACTION_DONE, "label": f"ℹ {first}｜{text['back_to_tabs']}"},
+        ]
+        groups = self._current_groups()
+        for index, record in enumerate(records):
+            group_name = group_name_for(groups, record["group_id"]) or text["no_group"]
+            options.append(
+                {
+                    "value": f"{ACTION_DEVICE_PREFIX}{index}",
+                    "label": (
+                        f"📱 {record['title']}｜{group_name}"
+                        f"｜{record['rep_entity']}"
+                        f"｜{len(record['labels'])} {text['sublabels']}"
+                    ),
+                }
+            )
         schema = vol.Schema(
             {
-                vol.Required(CONF_OPTIONS_TAB): selector.SelectSelector(
-                    selector.SelectSelectorConfig(
-                        options=[
-                            {
-                                "value": "__back__",
-                                "label": f"{self._text[note]}｜{self._text['planned_back']}",
-                            }
-                        ]
-                    )
+                vol.Required(CONF_DEVICE_ACTION): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=options)
                 ),
             }
         )
-        return self.async_show_form(step_id="planned", data_schema=schema)
+        return self.async_show_form(step_id="devices", data_schema=schema)
+
+    async def async_step_device_detail(
+        self, user_input: dict[str, Any] | None = None
+    ):
+        """Read-only detail of one device; any choice returns to the list."""
+        records = self._device_records()
+        index = self._device_index
+        if index is None or not 0 <= index < len(records):
+            return await self.async_step_devices()
+        if user_input is not None:
+            return await self.async_step_devices()
+        record = records[index]
+        text = self._text
+        groups = self._current_groups()
+        mode_labels = {
+            "state": text["mode_state"],
+            "attribute": text["mode_attribute"],
+            "name_only": text["mode_name_only"],
+        }
+        options: list[dict[str, str]] = []
+
+        def add(row: str) -> None:
+            options.append({"value": f"__detail__:{len(options)}", "label": row})
+
+        group_name = group_name_for(groups, record["group_id"]) or text["no_group"]
+        add(f"📱 {record['title']}｜{group_name}")
+        rep_mode = mode_labels.get(record["rep_mode"], record["rep_mode"])
+        rep = f"📟 {record['rep_entity']}｜{rep_mode}"
+        if record["rep_mode"] == "attribute" and record["rep_attribute"]:
+            rep = f"{rep}｜{record['rep_attribute']}"
+        add(rep)
+        sev_labels = _SEVERITY_LABELS[_language(self.hass)]
+        for position, label in enumerate(record["labels"], start=1):
+            entity = str(label.get(LABEL_ENTITY_KEY) or "")
+            mode = str(label.get(LABEL_MODE_KEY) or "")
+            attribute = str(label.get(LABEL_ATTRIBUTE_KEY) or "")
+            severity = label.get(LABEL_SEVERITY_KEY)
+            severity_text = (
+                text["severity_inherit"]
+                if not severity
+                else sev_labels.get(str(severity), str(severity))
+            )
+            label_mode = mode_labels.get(mode, mode)
+            row = f"🏷 {text['sublabels']} {position}｜{entity}｜{label_mode}"
+            if mode == "attribute" and attribute:
+                row = f"{row}｜{attribute}"
+            add(f"{row}｜{severity_text}")
+        add(text["device_back"])
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_DEVICE_ACTION): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=options)
+                ),
+            }
+        )
+        return self.async_show_form(step_id="device_detail", data_schema=schema)
 
     # -- severity rules tab ------------------------------------------------
 

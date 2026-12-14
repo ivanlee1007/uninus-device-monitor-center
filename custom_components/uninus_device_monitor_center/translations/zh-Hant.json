@@ -147,10 +147,17 @@
           "rule_color": "十六進位顏色,例如 #c62828。"
         }
       },
-      "planned": {
-        "title": "尚未實作",
+      "devices": {
+        "title": "裝置與子卡",
+        "description": "唯讀總覽。新增/編輯/刪除監視裝置在整合頁面的 subentry 管理;子卡由 master card 自動渲染。",
         "data": {
-          "options_tab": "返回"
+          "device_action": "裝置"
+        }
+      },
+      "device_detail": {
+        "title": "裝置詳細",
+        "data": {
+          "device_action": "返回"
         }
       },
       "alerts": {

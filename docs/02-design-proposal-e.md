@@ -99,9 +99,12 @@
 
 ## 9. 設定surface(需求 11、12:HA 原生 Options Flow,五分頁)
 
-1. **📱 裝置與子卡**:已監視裝置表(等級圆點、名稱、群組、代表 entity、子標籤數、狀態、編輯/刪除);
+1. **📱 裝置與子卡**:已監視裝置表(等級圓點、名稱、群組、代表 entity、子標籤數、狀態、編輯/刪除);
    「＋ 新增裝置(config subentry)」表單:DeviceSelector → 代表 Entity(EntitySelector)→ 代表顯示方式 + 屬性 →
    子標籤列(entity picker + 顯示方式 + 屬性 + 等級規則沿用/自訂 + ✕)→ ＋新增子標籤 → 排序說明 → 取消/儲存。
+   > M7 實作註:HA 原生 Options Flow 表單無法建立/刪除 subentry,故 Options 內的裝置頁為**唯讀總覽+管理指引**;
+   > 新增/編輯/刪除原生位於整合頁面(`/config/integrations/integration/uninus_device_monitor_center`)的 subentry UI —
+   > 設計意圖(原生 selector、subentry 模式)不變,表面位置依原生慣例調整。卡片 ⚙ 直通整合頁面。
 2. **🎨 全域嚴重等級規則**:有序表(# / entity 種類 / 條件 / 等級 / 顏色色塊 / 編輯)+ ＋新增規則;
    說明:規則由上而下匹配、顏色全域一致、unavailable 一律 offline。
 3. **🔔 告警規則**:表(觸發等級 / service / target / data / 啟用 switch / 測試呼叫)+ ＋新增規則;

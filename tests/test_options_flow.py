@@ -48,6 +48,7 @@ from custom_components.uninus_device_monitor_center.const import (
     CONF_AUDIT_RETENTION,
     CONF_AUDIT_RETENTION_DAYS,
     CONF_AUDIT_SEVERITY,
+    CONF_DEVICE_ACTION,
     CONF_GROUP_ACTION,
     CONF_GROUP_NAME,
     CONF_GROUPS,
@@ -136,17 +137,57 @@ class CenterOptionsFlowTests(NativeCase):
             values,
         )
 
-    async def test_planned_tabs_notify_and_return(self):
-        flow = self.new_flow()
-        # M6: groups + audit are live; only the devices pointer tab remains.
-        planned = await flow.async_step_init({CONF_OPTIONS_TAB: OPTIONS_TAB_DEVICES})
-        self.assertEqual("planned", planned["step_id"])
-        labels = [option["label"] for option in options_of(planned, CONF_OPTIONS_TAB)]
-        self.assertTrue(any("subentry" in label for label in labels), labels)
-        back = await flow.async_step_planned({CONF_OPTIONS_TAB: "__back__"})
-        self.assertEqual("init", back["step_id"])
-        # Planned tabs never write options.
-        self.assertNotIn(CONF_SEVERITY_RULES, self.entry.options)
+    async def test_devices_tab_lists_subentries_with_detail(self):
+        self.hass.config.language = "zh-TW"
+        entry = self.make_entry(
+            "Devices", options={CONF_GROUPS: {"g1": {"name": "灌溉系統"}}}
+        )
+        dev = self.make_device(entry, "dev-d1")
+        ent = self.make_entity(dev, "e-d1")
+        payload = self.payload(
+            dev.id,
+            ent.entity_id,
+            labels=[{"entity_id": "input_number.zone1_time", "mode": "state"}],
+        )
+        payload["group_id"] = "g1"
+        self.add_subentry(entry, payload, title="灌溉區 1")
+        flow = self.new_flow(entry)
+        step = await flow.async_step_init({CONF_OPTIONS_TAB: OPTIONS_TAB_DEVICES})
+        self.assertEqual("devices", step["step_id"])
+        options = options_of(step, CONF_DEVICE_ACTION)
+        # First row: management guidance; second row: the device summary.
+        self.assertIn("整合頁面", options[0]["label"])
+        self.assertIn("灌溉區 1", options[1]["label"])
+        self.assertIn("灌溉系統", options[1]["label"])
+        self.assertIn(ent.entity_id, options[1]["label"])
+        self.assertIn("1 子標籤", options[1]["label"])
+        # Selecting the device opens the read-only detail.
+        detail = await flow.async_step_devices(
+            {CONF_DEVICE_ACTION: options[1]["value"]}
+        )
+        self.assertEqual("device_detail", detail["step_id"])
+        rows = [o["label"] for o in options_of(detail, CONF_DEVICE_ACTION)]
+        self.assertTrue(any("input_number.zone1_time" in row for row in rows), rows)
+        self.assertTrue(any("沿用型別規則" in row for row in rows), rows)
+        # Any choice returns to the list; done returns to the menu.
+        detail_options = options_of(detail, CONF_DEVICE_ACTION)
+        back = await flow.async_step_device_detail(
+            {CONF_DEVICE_ACTION: detail_options[-1]["value"]}
+        )
+        self.assertEqual("devices", back["step_id"])
+        menu = await flow.async_step_devices({CONF_DEVICE_ACTION: ACTION_DONE})
+        self.assertEqual("init", menu["step_id"])
+        # Read-only: the tab never writes options.
+        self.assertNotIn(CONF_SEVERITY_RULES, entry.options)
+
+    async def test_devices_tab_empty_shows_guidance(self):
+        self.hass.config.language = "zh-TW"
+        flow = self.new_flow()  # entry without subentries
+        step = await flow.async_step_init({CONF_OPTIONS_TAB: OPTIONS_TAB_DEVICES})
+        self.assertEqual("devices", step["step_id"])
+        options = options_of(step, CONF_DEVICE_ACTION)
+        self.assertEqual(1, len(options))
+        self.assertIn("尚無監視裝置", options[0]["label"])
 
     # -- severity rules tab ----------------------------------------------------
 

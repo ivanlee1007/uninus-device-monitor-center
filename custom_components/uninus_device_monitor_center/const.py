@@ -7,7 +7,7 @@ SUBENTRY_TYPE_DEVICE = "device"
 
 # Version contract: manifest.json version == pyproject version == CARD_VERSION
 # == the card JS ``CARD_VERSION`` constant (tests/test_version_contract.py).
-CARD_VERSION = "0.7.2"
+CARD_VERSION = "0.7.3"
 
 DEFAULT_CENTER_NAME = "UNiNUS Device Monitoring Center"
 DEFAULT_DEVICE_TITLE_FALLBACK = "Device"
@@ -209,9 +209,15 @@ CONF_AUDIT_DAYS = "audit_days"
 CONF_AUDIT_RETENTION = "audit_retention"
 ACTION_ADD_GROUP = "__add_group__"
 ACTION_AUDIT_FILTER = "__audit_filter__"
-ACTION_AUDIT_EXPORT = "__audit_export__"
 ACTION_AUDIT_CLEAR = "__audit_clear__"
+ACTION_AUDIT_EXPORT = "__audit_export__"
 NO_GROUP_VALUE = "__no_group__"
+
+# Options-flow devices tab: read-only overview + detail. Device management
+# (add/edit/remove) is native on the integration page's subentry UI — an
+# options flow cannot create or delete subentries.
+CONF_DEVICE_ACTION = "device_action"
+ACTION_DEVICE_PREFIX = "device:"
 
 # export_audit service (docs/03 §3.3: export_audit service → CSV).
 SERVICE_EXPORT_AUDIT = "export_audit"

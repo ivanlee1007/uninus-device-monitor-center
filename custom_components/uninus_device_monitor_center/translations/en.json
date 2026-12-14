@@ -147,10 +147,17 @@
           "rule_color": "Hex color, e.g. #c62828."
         }
       },
-      "planned": {
-        "title": "Coming later",
+      "devices": {
+        "title": "Devices & sub-cards",
+        "description": "Read-only overview. Add/edit/remove monitored devices natively on the integration page (subentries); sub-cards render automatically from the master card.",
         "data": {
-          "options_tab": "Back"
+          "device_action": "Device"
+        }
+      },
+      "device_detail": {
+        "title": "Device detail",
+        "data": {
+          "device_action": "Back"
         }
       },
       "alerts": {

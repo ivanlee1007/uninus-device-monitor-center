@@ -35,7 +35,8 @@ OPTIONS_STEPS = {
     "group",
     "audit",
     "audit_filter",
-    "planned",
+    "devices",
+    "device_detail",
 }
 EXPECTED_ERRORS = {
     "attribute_required",
