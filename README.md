@@ -49,9 +49,9 @@ python -m compileall -q custom_components tests
 python -m json.tool custom_components/uninus_device_monitor_center/manifest.json
 ```
 
-- CI(GitHub Actions)pinned `homeassistant==2025.12.0`;目標主機 `.223` 為 HA 2026.12.0。
-  跨版 API 差異已對照原始碼確認(subentry flow 簽名 2025.12 與 2026.12 一致,見 docs/00);
-  2026.12 專屬的 probatio 序列化守衛測試在舊版自動 skip。
+- CI(GitHub Actions)雙腿:`verify`(HA 2025.12.0 下限,Python 3.13,需 pin `aiodns==3.5.0`+`pycares==4.11.0`)+ `ha-target-2026`(HA 2026.12.0、Python ≥3.14.2、`.223` 對齊,probatio 序列化守衛在該腿實際執行)。
+  目標主機 `.223` 為 HA 2026.12.0。跨版 API 差異已對照原始碼確認並由雙腿測試覆蓋
+  (subentry flow 簽名一致;2026.12 需 `device_registry.async_setup`、表單序列化經 `cv.custom_serializer`,見 tests/native_base.py 註解)。
 - 所有 zh-Hant 交付物(含 commit message)提交前過 `zh_hant_scan.py`。
 
 ## 授權
