@@ -207,7 +207,9 @@ def main() -> int:
         token = body["access_token"]
         print("onboarding+token OK", flush=True)
 
-        # Config entry + services + served card.
+        # Config entry + services + served card. On 2026.12 the flow
+        # progression body is the form fields DIRECTLY (wrapping them in
+        # {"user_input": …} is rejected: "not a valid option").
         status, body = http_json("POST", base + "/api/config/config_entries/flow",
                                  token=token, body={"handler": DOMAIN})
         flow_id = body.get("flow_id")
@@ -218,7 +220,7 @@ def main() -> int:
                 "POST",
                 base + f"/api/config/config_entries/flow/{flow_id}",
                 token=token,
-                body={"user_input": {}},
+                body={},
             )
             flow_id = body.get("flow_id")
         if not (isinstance(body, dict) and body.get("result")):
