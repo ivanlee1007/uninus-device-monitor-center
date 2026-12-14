@@ -258,9 +258,15 @@ def main() -> int:
             headers={"Authorization": f"Bearer {token}"},
         )
         with urllib.request.urlopen(req, timeout=30) as resp:
-            served = resp.read()
+            # CRLF-normalized like the disk comparison: the tag archive
+            # carries the LF blob, the Windows-built zip carries CRLF —
+            # content equality is the assertion, line endings a platform
+            # artifact.
+            served = resp.read().replace(b"\r\n", b"\n")
         with zipfile.ZipFile(release_zip) as zf:
-            if sha16(served) != sha16(zf.read(CARD_MEMBER)):
+            if sha16(served) != sha16(
+                zf.read(CARD_MEMBER).replace(b"\r\n", b"\n")
+            ):
                 raise SystemExit("gate: served card bytes != release zip")
         print("served card bytes == release zip", flush=True)
 
