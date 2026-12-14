@@ -206,17 +206,23 @@ async def main() -> int:
         token = body["access_token"]
         print("onboarding+token OK", flush=True)
 
-        # The seeded Marketplace entry must be loaded; its component setup
+        # The seeded Marketplace entry must load; its component setup
         # registers the websocket commands we drive below.
-        entries = http_json("GET", base + "/api/config/config_entries/entry",
-                            token=token)[1]
-        marketplace = [e for e in entries if e.get("domain") == "marketplace"]
-        if not marketplace:
+        marketplace_entry = []
+        for _ in range(45):
+            entries = http_json("GET", base + "/api/config/config_entries/entry",
+                                token=token)[1]
+            marketplace_entry = [e for e in entries if e.get("domain") == "marketplace"]
+            if marketplace_entry and marketplace_entry[0].get("state") == "loaded":
+                break
+            await asyncio.sleep(2)
+        if not (marketplace_entry and marketplace_entry[0].get("state") == "loaded"):
             raise SystemExit(
-                f"gate: seeded marketplace entry not loaded: {entries}")
-        print(f"marketplace entry: {marketplace[0].get('state')}", flush=True)
+                f"gate: seeded marketplace entry never loaded: {marketplace_entry}")
+        print("marketplace entry loaded", flush=True)
 
         ws_url = base.replace("http://", "ws://") + "/api/websocket"
+        info = {}
         for _ in range(60):
             try:
                 info = await ws_call(ws_url, token, {"id": 1, "type": "marketplace/info"})
@@ -229,11 +235,23 @@ async def main() -> int:
             raise SystemExit("gate: marketplace/info never answered")
         print("marketplace ws OK", flush=True)
 
+        # First-run warning acceptance (the panel's accept button):
+        # installing and updating are gated on it per user.
+        if not (info.get("result") or {}).get("warning_accepted"):
+            accept = await ws_call(
+                ws_url, token, {"id": 2, "type": "marketplace/warning/accept"})
+            if "error" in accept:
+                raise SystemExit(f"gate: warning accept failed: {err_text(accept)}")
+            info = await ws_call(ws_url, token, {"id": 3, "type": "marketplace/info"})
+            if not (info.get("result") or {}).get("warning_accepted"):
+                raise SystemExit("gate: warning acceptance did not stick")
+        print("warning acceptance OK", flush=True)
+
         # Add this repository as a Marketplace custom repository.
         add_reply = {}
         for _ in range(30):
             add_reply = await ws_call(ws_url, token,
-                                      {"id": 2, "type": "marketplace/repositories/add",
+                                      {"id": 4, "type": "marketplace/repositories/add",
                                        "repository": args.repo,
                                        "category": "integration"})
             if "result" in add_reply or "error" in add_reply:
@@ -247,7 +265,7 @@ async def main() -> int:
         listing = []
         for _ in range(30):
             listing = await ws_call(ws_url, token,
-                                    {"id": 3, "type": "marketplace/repositories/list"})
+                                    {"id": 5, "type": "marketplace/repositories/list"})
             for repo in listing.get("result", []):
                 if repo.get("full_name") == args.repo:
                     repo_id = repo.get("id")
@@ -263,7 +281,7 @@ async def main() -> int:
         # Install the release. The ack can be null even when the install
         # proceeds — the installed_version readback below is the receipt.
         reply = await ws_call(ws_url, token,
-                              {"id": 4, "type": "marketplace/repository/install",
+                              {"id": 6, "type": "marketplace/repository/install",
                                "repository": str(repo_id), "version": args.version},
                               timeout=300)
         if "error" in reply:
@@ -271,7 +289,7 @@ async def main() -> int:
         installed = None
         for _ in range(60):
             listing = await ws_call(ws_url, token,
-                                    {"id": 5, "type": "marketplace/repositories/list"})
+                                    {"id": 7, "type": "marketplace/repositories/list"})
             for repo in listing.get("result", []):
                 if repo.get("id") == repo_id:
                     installed = repo.get("installed_version")
