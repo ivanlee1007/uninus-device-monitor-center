@@ -198,7 +198,7 @@ test("feed errors render a retry state and retry refetches", async () => {
   assert.match(card.shadowRoot.innerHTML, /水桶 4/);
 });
 
-test("empty states render guidance and the settings button navigates", async () => {
+test("empty states render guidance and the settings button opens the overlay", async () => {
   const { assigned } = installHarness();
   // No centers at all → onboarding guidance.
   const card = newCard({});
@@ -215,7 +215,13 @@ test("empty states render guidance and the settings button navigates", async () 
   let buttons = card.shadowRoot.querySelectorAll("#open-settings");
   assert.ok(buttons.length >= 1);
   buttons[0].click();
-  assert.deepEqual(assigned, ["/config/integrations/integration/uninus_device_monitor_center"]);
+  // M8: ⚙ opens the in-card settings overlay; it no longer navigates away.
+  html = card.shadowRoot.innerHTML;
+  assert.match(html, /class="set-panel"/, "overlay panel renders");
+  assert.match(html, /id="set-mask"/, "overlay mask renders");
+  assert.equal(assigned.length, 0, "⚙ does not navigate to the backend");
+  assert.equal((html.match(/data-settab="/g) || []).length, 5, "five settings tabs");
+  assert.match(html, /data-setaction="add-device"/, "add-device button renders");
 
   // Center exists but has no devices → add-device guidance (settings stays reachable).
   const other = newCard({});
@@ -228,10 +234,26 @@ test("empty states render guidance and the settings button navigates", async () 
   assert.equal(stateButtons.length, 1, "prominent state settings button");
   assert.ok(other.shadowRoot.querySelectorAll("#open-settings").length >= 1, "head settings button");
   stateButtons[0].click();
-  assert.deepEqual(assigned, [
-    "/config/integrations/integration/uninus_device_monitor_center",
-    "/config/integrations/integration/uninus_device_monitor_center",
-  ]);
+  assert.match(other.shadowRoot.innerHTML, /class="set-panel"/, "state button opens the overlay too");
+});
+
+test("settings overlay renders device rows and every tab's shell", async () => {
+  const card = newCard({});
+  card.hass = makeHass(makeSnapshot([makeDevice(1), makeDevice(2)], "entry-1"));
+  await settle();
+  card._openSettings();
+  const html = card.shadowRoot.innerHTML;
+  assert.match(html, /class="set-panel"/);
+  // Devices tab lists the snapshot devices (settings table rows).
+  assert.match(html, /data-subentry-id="sub-1"/);
+  assert.match(html, /水桶 1/);
+  assert.match(html, /data-setaction="edit-device"/);
+  assert.match(html, /data-setaction="remove-device"/);
+  // All five tab buttons render with their i18n labels.
+  for (const tab of ["devices", "severity", "alerts", "groups", "audit"]) {
+    assert.match(html, new RegExp(`data-settab="${tab}"`), `tab ${tab}`);
+  }
+  assert.match(html, /設定功能|Settings/);
 });
 
 test("fifty devices all render as sub-cards", async () => {

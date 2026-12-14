@@ -374,6 +374,24 @@ def build_snapshot(
                 "title": text_or_none(title),
                 "counts": counts,
                 "devices": projected_devices,
+                # M8: the in-card settings surface reads its catalog from
+                # here — the read channel stays the snapshot, the write
+                # channel the management services (docs/02 §9). These are the
+                # runtime's already-validated lists/map; raw options never
+                # leak and no entity values ride along (rules are definitions).
+                "settings": {
+                    "severity_rules": [
+                        dict(rule) for rule in rules if isinstance(rule, Mapping)
+                    ],
+                    "alert_rules": [
+                        dict(rule) for rule in alert_rules if isinstance(rule, Mapping)
+                    ],
+                    "groups": {
+                        str(gid): dict(group)
+                        for gid, group in groups.items()
+                        if isinstance(group, Mapping)
+                    },
+                },
             }
         )
     return {
