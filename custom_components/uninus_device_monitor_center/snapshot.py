@@ -14,11 +14,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .const import (
+    GROUP_NAME_MAX_CHARS,
     SCHEMA_VERSION,
     SEVERITY_LEVELS,
     SNAPSHOT_TEXT_MAX_CHARS,
     SNAPSHOT_VALUE_MAX_CHARS,
 )
+from .groups import group_name_for
 from .health import aggregate_device_level, count_severities, evaluate_entity
 from .records import DeviceRecord
 
@@ -180,6 +182,7 @@ def project_device(
     )
     device: dict[str, Any] = {
         "subentry_id": record.subentry_id,
+        "group_id": text_or_none(record.group_id, 64),
         "name": text_or_none(record.name or record.title, SNAPSHOT_TEXT_MAX_CHARS),
         "device_id": record.device_id,
         "device_name": text_or_none(device_info.get("name")),
@@ -278,6 +281,8 @@ def build_snapshot(
     now: datetime | None = None,
     entry_id: str | None = None,
     device_ids: Iterable[str] | None = None,
+    groups_by_center: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
+    audit_by_device: Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]] | None = None,
 ) -> dict[str, Any]:
     """Build the bounded snapshot payload (docs/03 §3.4).
 
@@ -286,6 +291,11 @@ def build_snapshot(
     Totals sum the per-center counts; ``entities`` is unique within each
     center (an entity monitored by two centers counts once per center).
     Severity is evaluated per center with that center's own ordered rules.
+
+    M6: ``groups_by_center`` (center id → {group id: {name}}) resolves each
+    device's ``group_id`` to its display name; ``audit_by_device`` (center
+    id → {subentry id: pre-bounded rows}) attaches the drawer's 最近稽核
+    subset (docs/02 §6). Both are optional — absent means no groups/audit.
     """
     generated_at = iso_timestamp(now or datetime.now(UTC))
     allowed_device_ids = (
@@ -334,8 +344,23 @@ def build_snapshot(
         # M5: alert rules bound to each device's current level ride along
         # (docs/02 §5.4); the engine dispatches server-side, the card only
         # displays these results.
+        # M6: group membership + recent-audit subset (docs/02 §3/§6) — both
+        # resolve from pre-bounded per-center inputs; dangling group ids
+        # project as an empty name (never brick the device row).
+        groups = (groups_by_center or {}).get(cid) or {}
+        audit_map = (audit_by_device or {}).get(cid) or {}
         for device in projected_devices:
             device["alerts"] = project_alerts(device.get("severity"), alert_rules)
+            gid = device.get("group_id")
+            device["group"] = {
+                "id": text_or_none(gid, 64) or "",
+                "name": text_or_none(
+                    group_name_for(groups, gid), GROUP_NAME_MAX_CHARS
+                )
+                or "",
+            }
+            rows = audit_map.get(device.get("subentry_id")) or []
+            device["audit"] = {"rows": [dict(row) for row in rows]}
         counts = count_devices(projected_devices)
         counts["invalid"] = len(invalid)
         for key in ("devices", "labels", "entities", "alerts"):

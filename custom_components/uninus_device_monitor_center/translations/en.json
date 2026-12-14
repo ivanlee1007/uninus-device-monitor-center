@@ -25,36 +25,40 @@
           "title": "Add monitored device",
           "description": "Pick the device and its representative entity. Sub-labels are managed in the following steps.",
           "data": {
-            "name": "Display name",
             "device_id": "Device",
+            "group_id": "Group",
+            "name": "Display name",
+            "rep_attribute": "Representative attribute",
             "rep_entity": "Representative entity",
-            "rep_mode": "Representative display mode",
-            "rep_attribute": "Representative attribute"
+            "rep_mode": "Representative display mode"
           },
           "data_description": {
-            "name": "Leave empty to use the device name.",
             "device_id": "A device can be monitored only once per center.",
+            "group_id": "Membership; a deleted group leaves the device unassigned.",
+            "name": "Leave empty to use the device name.",
+            "rep_attribute": "Only used when the display mode is attribute.",
             "rep_entity": "The entity whose value represents this device card.",
-            "rep_mode": "state = entity value, attribute = an attribute value, name_only = name only.",
-            "rep_attribute": "Only used when the display mode is attribute."
+            "rep_mode": "state = entity value, attribute = an attribute value, name_only = name only."
           }
         },
         "reconfigure": {
           "title": "Edit monitored device",
           "description": "The subentry identity stays the same; sub-labels are managed in the following steps.",
           "data": {
-            "name": "Display name",
             "device_id": "Device",
+            "group_id": "Group",
+            "name": "Display name",
+            "rep_attribute": "Representative attribute",
             "rep_entity": "Representative entity",
-            "rep_mode": "Representative display mode",
-            "rep_attribute": "Representative attribute"
+            "rep_mode": "Representative display mode"
           },
           "data_description": {
-            "name": "Leave empty to use the device name.",
             "device_id": "A device can be monitored only once per center.",
+            "group_id": "Membership; a deleted group leaves the device unassigned.",
+            "name": "Leave empty to use the device name.",
+            "rep_attribute": "Only used when the display mode is attribute.",
             "rep_entity": "The entity whose value represents this device card.",
-            "rep_mode": "state = entity value, attribute = an attribute value, name_only = name only.",
-            "rep_attribute": "Only used when the display mode is attribute."
+            "rep_mode": "state = entity value, attribute = an attribute value, name_only = name only."
           }
         },
         "labels": {
@@ -93,6 +97,7 @@
         "entity_not_in_device": "The selected entity does not belong to the chosen device.",
         "invalid_device_id": "The device id is not valid.",
         "invalid_entity_id": "The entity id is not valid.",
+        "invalid_group_id": "The group id is not valid.",
         "invalid_label": "The sub-label data is not valid.",
         "invalid_labels": "The sub-label list is not valid.",
         "invalid_mode": "The display mode is not valid.",
@@ -174,6 +179,42 @@
           "alert_cooldown": "0 = no silence; default 1800 (30 minutes).",
           "alert_entity_id": "Device/area/label targets expand to entities."
         }
+      },
+      "groups": {
+        "title": "Group labels",
+        "description": "Group definitions (name, member count); membership is picked on the device subentry form. Deleting a group leaves its members unassigned.",
+        "data": {
+          "group_action": "Action"
+        }
+      },
+      "group": {
+        "title": "Group",
+        "data": {
+          "group_name": "Name"
+        },
+        "data_description": {
+          "group_name": "1–120 chars; the id is generated and stays stable across renames."
+        }
+      },
+      "audit": {
+        "title": "Audit log",
+        "description": "The backend audit ledger (state changes, linked actions, test calls) — the same source as the CSV export and the drawer's recent-audit subset.",
+        "data": {
+          "audit_action": "Action or row"
+        }
+      },
+      "audit_filter": {
+        "title": "Filters & retention",
+        "data": {
+          "audit_device": "Device",
+          "audit_severity": "Level",
+          "audit_days": "Day window",
+          "audit_retention": "Retention days"
+        },
+        "data_description": {
+          "audit_days": "3650 = everything; bounds the displayed and exported rows.",
+          "audit_retention": "Backend cleanup window (default 90); saved on Done."
+        }
       }
     },
     "error": {
@@ -185,6 +226,7 @@
       "invalid_condition_value": "The condition value is not valid.",
       "invalid_cooldown": "The cooldown must be an integer between 0 and 604800.",
       "invalid_data": "Data must be a bounded JSON object without templates.",
+      "invalid_groups": "The group definitions are not valid.",
       "invalid_rule": "The rule is not valid.",
       "invalid_rules": "The rule list is not valid.",
       "invalid_service": "The service name is not valid.",
@@ -219,6 +261,28 @@
         "rule_id": {
           "name": "Alert rule id",
           "description": "The stable id of the rule."
+        }
+      }
+    },
+    "export_audit": {
+      "name": "Export audit CSV",
+      "description": "Query the audit ledger and write a CSV file; the response carries the path, record count and sha256.",
+      "fields": {
+        "entry_id": {
+          "name": "Monitoring center",
+          "description": "The center to export."
+        },
+        "device_id": {
+          "name": "Device",
+          "description": "Only this device (subentry id); empty = all."
+        },
+        "severity": {
+          "name": "Level",
+          "description": "Only records at this level; empty = all."
+        },
+        "days": {
+          "name": "Days",
+          "description": "Only the last N days; empty = all."
         }
       }
     }

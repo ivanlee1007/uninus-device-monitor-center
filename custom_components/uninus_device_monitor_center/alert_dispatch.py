@@ -26,7 +26,7 @@ import hashlib
 import json
 import logging
 import time
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from homeassistant.const import EVENT_STATE_CHANGED
@@ -44,6 +44,14 @@ from .const import (
     ALERT_RULE_SERVICE_KEY,
     ALERT_RULE_SEVERITY_KEY,
     ALERT_RULE_TARGET_KEY,
+    AUDIT_ACTION_KEY,
+    AUDIT_DEVICE_KEY,
+    AUDIT_ENTITY_KEY,
+    AUDIT_NEW_KEY,
+    AUDIT_OLD_KEY,
+    AUDIT_SEVERITY_KEY,
+    AUDIT_SOURCE_KEY,
+    AUDIT_TS_KEY,
 )
 from .runtime import CenterRuntime
 from .snapshot import project_device
@@ -60,6 +68,10 @@ class CenterAlertEngine:
         self.runtime = runtime
         self._cooldowns: dict[tuple[str, str, frozenset[str]], float] = {}
         self._eval_pending = False
+        # M6 audit diff state: entity → (last state text, last device level).
+        # First observation seeds silently (a restart must not flood the
+        # ledger with phantom "changes" from an empty baseline).
+        self._last_seen: dict[str, tuple[str | None, str | None]] = {}
 
     def start(self) -> None:
         """Attach the dual-track listeners; entry unload detaches them."""
@@ -86,14 +98,14 @@ class CenterAlertEngine:
 
         async def _run() -> None:
             try:
-                await self._evaluate_all()
+                await self._evaluate_all(source="state_event")
             finally:
                 self._eval_pending = False
 
         self.hass.async_create_task(_run())
 
     async def _on_tick(self, now: Any) -> None:  # noqa: ARG002 - interval signature
-        await self._evaluate_all()
+        await self._evaluate_all(source="tick")
 
     def _monitored(self) -> set[str]:
         ids: set[str] = set()
@@ -104,15 +116,8 @@ class CenterAlertEngine:
 
     # -- evaluation + dispatch ------------------------------------------------
 
-    async def _evaluate_all(self) -> None:
+    async def _evaluate_all(self, source: str = "tick") -> None:
         try:
-            rules = [
-                rule
-                for rule in self.runtime.alert_rules
-                if isinstance(rule, dict) and rule.get(ALERT_RULE_ENABLED_KEY)
-            ]
-            if not rules:
-                return
             registry = er.async_get(self.hass)
 
             def meta(entity_id: str) -> dict[str, Any] | None:
@@ -121,6 +126,8 @@ class CenterAlertEngine:
                     return None
                 return {"domain": entry.domain, "device_class": entry.device_class}
 
+            levels: dict[str, str | None] = {}
+            projected: list[tuple[Any, str | None]] = []
             for record in self.runtime.devices.values():
                 device = project_device(
                     record,
@@ -130,14 +137,71 @@ class CenterAlertEngine:
                     meta,
                     self.runtime.severity_rules,
                 )
-                severity = device.get("severity") or {}
-                level = severity.get("level")
+                level = (device.get("severity") or {}).get("level")
+                levels[record.subentry_id] = level
+                projected.append((record, level))
+            # Dispatch first so this evaluation's actions can annotate the
+            # audit diff below (one evaluation = one consistent view).
+            rules = [
+                rule
+                for rule in self.runtime.alert_rules
+                if isinstance(rule, dict) and rule.get(ALERT_RULE_ENABLED_KEY)
+            ]
+            fired: dict[str, str] = {}
+            for record, level in projected:
                 for rule in rules:
                     if rule.get(ALERT_RULE_SEVERITY_KEY) != level:
                         continue
-                    await self._dispatch(rule, source=record.subentry_id)
+                    if await self._dispatch(rule, source=record.subentry_id):
+                        fired[record.subentry_id] = str(
+                            rule.get(ALERT_RULE_SERVICE_KEY) or ""
+                        )
+            # M6: the audit ledger is independent of dispatch — it diffs
+            # even when zero alert rules exist.
+            self._audit_diff(source, levels, fired)
         except Exception:  # noqa: BLE001 - never crash the listener
             _LOGGER.exception("alert evaluation failed")
+
+    def _audit_diff(
+        self,
+        source: str,
+        levels: dict[str, str | None],
+        fired: dict[str, str],
+    ) -> None:
+        """Append one ledger row per changed monitored entity (docs/03 §3.3).
+
+        First observation seeds silently; only real transitions produce rows.
+        The row's severity is the device level at record time and ``action``
+        names the service dispatched for this device in this evaluation.
+        """
+        current: dict[str, tuple[str, str | None, str | None]] = {}
+        for record in self.runtime.devices.values():
+            level = levels.get(record.subentry_id)
+            for entity_id in record.monitored_entity_ids:
+                state = self.hass.states.get(entity_id)
+                text = None if state is None else str(state.state)
+                current[entity_id] = (record.subentry_id, text, level)
+        for entity_id in list(self._last_seen):
+            if entity_id not in current:
+                del self._last_seen[entity_id]
+        now_iso = datetime.now(UTC).isoformat()
+        for entity_id, (subentry_id, text, level) in current.items():
+            last = self._last_seen.get(entity_id)
+            self._last_seen[entity_id] = (text, level)
+            if last is None or last[0] == text:
+                continue  # seed silently; no change → no row
+            self.runtime.audit_append(
+                {
+                    AUDIT_TS_KEY: now_iso,
+                    AUDIT_ENTITY_KEY: entity_id,
+                    AUDIT_DEVICE_KEY: subentry_id,
+                    AUDIT_OLD_KEY: last[0] or "",
+                    AUDIT_NEW_KEY: text or "",
+                    AUDIT_SEVERITY_KEY: level or "",
+                    AUDIT_ACTION_KEY: fired.get(subentry_id, ""),
+                    AUDIT_SOURCE_KEY: source,
+                }
+            )
 
     def _expand_target(self, target: Any) -> dict[str, list[str]]:
         """Resolve target fields to entity ids (async_call does not expand)."""
@@ -227,4 +291,40 @@ class CenterAlertEngine:
             raise HomeAssistantError(
                 f"alert rule {rule_id}: service is not registered or dispatch failed"
             )
+        self._audit_test_row(rule)
         return True
+
+    def _audit_test_row(self, rule: dict[str, Any]) -> None:
+        """One ledger row for a test dispatch (source ``test``).
+
+        Attribution: the rule's first target entity, else the first
+        monitored device's rep entity. When nothing can be attributed the
+        row is skipped — the dispatch itself is already logged.
+        """
+        expanded = self._expand_target(rule.get(ALERT_RULE_TARGET_KEY))
+        entities = expanded.get("entity_id") or []
+        entity_id = entities[0] if entities else None
+        subentry_id = ""
+        for record in self.runtime.devices.values():
+            if entity_id is not None:
+                if entity_id in record.monitored_entity_ids:
+                    subentry_id = record.subentry_id
+                    break
+            else:
+                entity_id = record.rep_entity
+                subentry_id = record.subentry_id
+                break
+        if entity_id is None or not subentry_id:
+            return
+        self.runtime.audit_append(
+            {
+                AUDIT_TS_KEY: datetime.now(UTC).isoformat(),
+                AUDIT_ENTITY_KEY: entity_id,
+                AUDIT_DEVICE_KEY: subentry_id,
+                AUDIT_OLD_KEY: "",
+                AUDIT_NEW_KEY: "test call",
+                AUDIT_SEVERITY_KEY: "",
+                AUDIT_ACTION_KEY: str(rule.get(ALERT_RULE_SERVICE_KEY) or ""),
+                AUDIT_SOURCE_KEY: "test",
+            }
+        )

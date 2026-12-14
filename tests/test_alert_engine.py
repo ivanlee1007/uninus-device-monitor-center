@@ -14,12 +14,17 @@ from __future__ import annotations
 
 import asyncio
 import unittest
+from datetime import UTC, datetime
 
 from homeassistant.exceptions import HomeAssistantError
 from native_base import NativeCase
 
 from custom_components.uninus_device_monitor_center.alert_dispatch import CenterAlertEngine
-from custom_components.uninus_device_monitor_center.const import CONF_ALERT_RULES
+from custom_components.uninus_device_monitor_center.const import (
+    CONF_ALERT_RULES,
+    CONF_AUDIT_RETENTION_DAYS,
+    CONF_GROUPS,
+)
 from custom_components.uninus_device_monitor_center.runtime import CenterRuntime
 
 
@@ -154,6 +159,74 @@ class AlertEngineTests(NativeCase):
         runtime2 = CenterRuntime(self.hass, entry2)
         self.assertEqual(1, len(runtime2.alert_rules))
         self.assertEqual("rule-1", runtime2.alert_rules[0]["id"])
+
+    # -- M6: audit ledger integration -----------------------------------------
+
+    async def test_audit_seeds_silently_then_records_changes(self):
+        await self.engine._evaluate_all(source="tick")
+        self.assertEqual(0, len(self.runtime.audit_ring))  # first obs is silent
+        self.hass.states.async_set(self.ent.entity_id, "on")
+        await self.engine._evaluate_all(source="state_event")
+        rows = self.runtime.audit_ring.records
+        self.assertEqual(1, len(rows))
+        self.assertEqual(self.ent.entity_id, rows[0]["entity_id"])
+        self.assertEqual("", rows[0]["old_value"])
+        self.assertEqual("on", rows[0]["new_value"])
+        self.assertEqual("state_event", rows[0]["source"])
+        self.assertEqual(self.subentry.subentry_id, rows[0]["device_id"])
+
+    async def test_audit_diff_annotates_fired_action_and_level(self):
+        await self.engine._evaluate_all(source="tick")
+        self.hass.states.async_set(self.ent.entity_id, "on")
+        sid = self.subentry.subentry_id
+        self.engine._audit_diff("state_event", {sid: "warning"}, {sid: "notify.persist"})
+        rows = self.runtime.audit_ring.records
+        self.assertEqual(1, len(rows))
+        self.assertEqual("notify.persist", rows[0]["action"])
+        self.assertEqual("warning", rows[0]["severity"])
+
+    async def test_test_rule_writes_audit_row(self):
+        self._rules([rule()])
+        self.assertTrue(await self.engine.test_rule("rule-1"))
+        rows = self.runtime.audit_ring.records
+        self.assertEqual(1, len(rows))
+        self.assertEqual("test", rows[0]["source"])
+        self.assertEqual("demo_alert.fire", rows[0]["action"])
+        # no target → falls back to the first device's rep entity
+        self.assertEqual(self.ent.entity_id, rows[0]["entity_id"])
+
+    async def test_audit_persists_across_runtime_reload(self):
+        # docs/03 M6 acceptance: 重啟後保留 — a fresh runtime + audit_load
+        # reads the ledger back from disk.
+        self.runtime.audit_append({
+            "ts": datetime.now(UTC).isoformat(),
+            "entity_id": self.ent.entity_id,
+            "device_id": self.subentry.subentry_id,
+            "old_value": "", "new_value": "on",
+            "severity": "", "action": "", "source": "tick",
+        })
+        self.assertEqual(1, len(self.runtime.audit_ring))
+        runtime2 = CenterRuntime(self.hass, self.entry)
+        runtime2.audit_load()
+        self.assertEqual(1, len(runtime2.audit_ring))
+        self.assertEqual("on", runtime2.audit_ring.records[0]["new_value"])
+
+    async def test_runtime_reads_groups_and_retention(self):
+        entry = self.make_entry("Groups", options={
+            CONF_GROUPS: {"g1": {"name": "A 區"}},
+            CONF_AUDIT_RETENTION_DAYS: 30,
+        })
+        runtime = CenterRuntime(self.hass, entry)
+        self.assertEqual({"g1": {"name": "A 區"}}, runtime.groups)
+        self.assertEqual(30, runtime.audit_retention_days)
+        # Corrupt definitions degrade: no groups, default retention.
+        entry2 = self.make_entry("Groups2", options={
+            CONF_GROUPS: {"Bad Id": {"name": "x"}},
+            CONF_AUDIT_RETENTION_DAYS: "abc",
+        })
+        runtime2 = CenterRuntime(self.hass, entry2)
+        self.assertEqual({}, runtime2.groups)
+        self.assertEqual(90, runtime2.audit_retention_days)
 
 
 if __name__ == "__main__":

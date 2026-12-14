@@ -25,36 +25,40 @@
           "title": "新增監視裝置",
           "description": "選擇裝置與其代表 entity;子標籤於後續步驟管理。",
           "data": {
-            "name": "顯示名稱",
             "device_id": "裝置",
+            "group_id": "群組",
+            "name": "顯示名稱",
+            "rep_attribute": "代表屬性",
             "rep_entity": "代表 Entity",
-            "rep_mode": "代表顯示方式",
-            "rep_attribute": "代表屬性"
+            "rep_mode": "代表顯示方式"
           },
           "data_description": {
-            "name": "留空則使用裝置名稱。",
             "device_id": "同一監控中心內,一台裝置只能被監視一次。",
+            "group_id": "成員歸屬;刪除群組後自動視為不歸屬。",
+            "name": "留空則使用裝置名稱。",
+            "rep_attribute": "僅在顯示方式為 attribute 時使用。",
             "rep_entity": "以此 entity 的值代表該裝置子卡。",
-            "rep_mode": "state=entity 值、attribute=屬性值、name_only=僅名稱。",
-            "rep_attribute": "僅在顯示方式為 attribute 時使用。"
+            "rep_mode": "state=entity 值、attribute=屬性值、name_only=僅名稱。"
           }
         },
         "reconfigure": {
           "title": "編輯監視裝置",
           "description": "子項目身分保持不變;子標籤於後續步驟管理。",
           "data": {
-            "name": "顯示名稱",
             "device_id": "裝置",
+            "group_id": "群組",
+            "name": "顯示名稱",
+            "rep_attribute": "代表屬性",
             "rep_entity": "代表 Entity",
-            "rep_mode": "代表顯示方式",
-            "rep_attribute": "代表屬性"
+            "rep_mode": "代表顯示方式"
           },
           "data_description": {
-            "name": "留空則使用裝置名稱。",
             "device_id": "同一監控中心內,一台裝置只能被監視一次。",
+            "group_id": "成員歸屬;刪除群組後自動視為不歸屬。",
+            "name": "留空則使用裝置名稱。",
+            "rep_attribute": "僅在顯示方式為 attribute 時使用。",
             "rep_entity": "以此 entity 的值代表該裝置子卡。",
-            "rep_mode": "state=entity 值、attribute=屬性值、name_only=僅名稱。",
-            "rep_attribute": "僅在顯示方式為 attribute 時使用。"
+            "rep_mode": "state=entity 值、attribute=屬性值、name_only=僅名稱。"
           }
         },
         "labels": {
@@ -93,6 +97,7 @@
         "entity_not_in_device": "所選 entity 不屬於所選裝置。",
         "invalid_device_id": "裝置 id 格式不正確。",
         "invalid_entity_id": "entity id 格式不正確。",
+        "invalid_group_id": "群組 id 無效。",
         "invalid_label": "子標籤資料格式不正確。",
         "invalid_labels": "子標籤清單格式不正確。",
         "invalid_mode": "顯示方式不正確。",
@@ -174,6 +179,42 @@
           "alert_cooldown": "0 = 不靜默;預設 1800(30 分鐘)。",
           "alert_entity_id": "device/area/label 目標會展開為 entities。"
         }
+      },
+      "groups": {
+        "title": "群組標籤",
+        "description": "群組定義(名稱、成員數);成員歸屬在裝置 subentry 表單選擇。刪除群組後,成員自動視為不歸屬。",
+        "data": {
+          "group_action": "動作"
+        }
+      },
+      "group": {
+        "title": "群組",
+        "data": {
+          "group_name": "名稱"
+        },
+        "data_description": {
+          "group_name": "1–120 字元;id 自動產生,改名不換 id。"
+        }
+      },
+      "audit": {
+        "title": "稽核記錄",
+        "description": "後端稽核帳本(狀態變化、連動動作、測試呼叫);與匯出 CSV、抽屜最近稽核同一資料來源。",
+        "data": {
+          "audit_action": "動作或資料列"
+        }
+      },
+      "audit_filter": {
+        "title": "篩選與保留",
+        "data": {
+          "audit_device": "裝置",
+          "audit_severity": "等級",
+          "audit_days": "天數範圍",
+          "audit_retention": "保留天數"
+        },
+        "data_description": {
+          "audit_days": "3650 = 全部;限制顯示與匯出的列範圍。",
+          "audit_retention": "後端清理保留天數(預設 90);完成時儲存。"
+        }
       }
     },
     "error": {
@@ -185,6 +226,7 @@
       "invalid_condition_value": "條件值無效。",
       "invalid_cooldown": "冷卻秒數必須是 0–604800 的整數。",
       "invalid_data": "Data 必須是無模板的有界 JSON 物件。",
+      "invalid_groups": "群組定義無效。",
       "invalid_rule": "規則資料無效。",
       "invalid_rules": "規則清單無效。",
       "invalid_service": "Service 名稱無效。",
@@ -219,6 +261,28 @@
         "rule_id": {
           "name": "告警規則 id",
           "description": "規則的穩定 id。"
+        }
+      }
+    },
+    "export_audit": {
+      "name": "匯出稽核 CSV",
+      "description": "查詢稽核帳本並寫入 CSV 檔案;回應帶路徑、筆數與 sha256。",
+      "fields": {
+        "entry_id": {
+          "name": "監控中心",
+          "description": "要匯出的 monitoring center。"
+        },
+        "device_id": {
+          "name": "裝置",
+          "description": "只匯出此裝置(子項目 id);留空 = 全部。"
+        },
+        "severity": {
+          "name": "等級",
+          "description": "只匯出此等級的記錄;留空 = 全部。"
+        },
+        "days": {
+          "name": "天數",
+          "description": "只匯出最近 N 天;留空 = 全部。"
         }
       }
     }

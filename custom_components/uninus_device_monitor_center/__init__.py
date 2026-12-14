@@ -51,6 +51,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     runtime = CenterRuntime(hass, entry)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = runtime
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
+    # M6: load the audit ledger before the engine starts (retention cleanup
+    # included); corrupt lines are skipped-and-counted, never fatal.
+    await hass.async_add_executor_job(runtime.audit_load)
     # M5: backend alert engine — dual-track listener (state events + 5s tick),
     # 24/7 independent of the card; entry unload detaches via async_on_unload.
     from .alert_dispatch import CenterAlertEngine

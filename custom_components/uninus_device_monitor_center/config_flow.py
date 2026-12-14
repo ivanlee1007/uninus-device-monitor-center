@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from typing import Any
 from uuid import uuid4
 
@@ -28,10 +29,14 @@ from homeassistant.helpers import selector
 from .alert_rules import validate_alert_rule, validate_alert_rules
 from .const import (
     ACTION_ADD_ALERT,
+    ACTION_ADD_GROUP,
     ACTION_ADD_LABEL,
     ACTION_ADD_RULE,
     ACTION_ALERT_TEST_PREFIX,
     ACTION_ALERT_TOGGLE_PREFIX,
+    ACTION_AUDIT_CLEAR,
+    ACTION_AUDIT_EXPORT,
+    ACTION_AUDIT_FILTER,
     ACTION_DELETE_PREFIX,
     ACTION_DONE,
     ACTION_EDIT_PREFIX,
@@ -45,6 +50,14 @@ from .const import (
     ALERT_RULE_SEVERITY_KEY,
     ALERT_RULE_TARGET_KEY,
     ALERT_TRIGGER_LEVELS,
+    AUDIT_ACTION_KEY,
+    AUDIT_ENTITY_KEY,
+    AUDIT_NEW_KEY,
+    AUDIT_OLD_KEY,
+    AUDIT_SEVERITY_KEY,
+    AUDIT_SOURCE_KEY,
+    AUDIT_TAB_ROWS,
+    AUDIT_TS_KEY,
     CONF_ALERT_ACTION,
     CONF_ALERT_AREA_ID,
     CONF_ALERT_COOLDOWN,
@@ -56,7 +69,17 @@ from .const import (
     CONF_ALERT_RULES,
     CONF_ALERT_SERVICE,
     CONF_ALERT_SEVERITY,
+    CONF_AUDIT_ACTION,
+    CONF_AUDIT_DAYS,
+    CONF_AUDIT_DEVICE,
+    CONF_AUDIT_RETENTION,
+    CONF_AUDIT_RETENTION_DAYS,
+    CONF_AUDIT_SEVERITY,
     CONF_DEVICE_ID,
+    CONF_GROUP_ACTION,
+    CONF_GROUP_ID,
+    CONF_GROUP_NAME,
+    CONF_GROUPS,
     CONF_LABEL_ACTION,
     CONF_LABEL_ATTRIBUTE,
     CONF_LABEL_ENTITY,
@@ -73,15 +96,23 @@ from .const import (
     CONF_RULE_CONDITION_TYPE,
     CONF_RULE_CONDITION_VALUE,
     CONF_RULE_SEVERITY,
+    CONF_SERVICE_DAYS,
+    CONF_SERVICE_ENTRY_ID,
+    CONF_SERVICE_SEVERITY,
     CONF_SEVERITY_RULES,
+    DEFAULT_AUDIT_RETENTION_DAYS,
     DEFAULT_CENTER_NAME,
     DEFAULT_DEVICE_TITLE_FALLBACK,
     DISPLAY_MODES,
     DOMAIN,
+    GROUP_NAME_MAX_CHARS,
     LABEL_ATTRIBUTE_KEY,
     LABEL_ENTITY_KEY,
     LABEL_MODE_KEY,
     LABEL_SEVERITY_KEY,
+    MAX_AUDIT_RETENTION_DAYS,
+    MAX_GROUPS,
+    NO_GROUP_VALUE,
     OPTIONS_TAB_ALERTS,
     OPTIONS_TAB_AUDIT,
     OPTIONS_TAB_DEVICES,
@@ -93,10 +124,13 @@ from .const import (
     RULE_CONDITION_VALUE_KEY,
     RULE_SEVERITY_KEY,
     SCHEMA_VERSION,
+    SERVICE_EXPORT_AUDIT,
     SEVERITY_CONDITION_TYPES,
+    SEVERITY_LEVELS,
     SUBENTRY_TYPE_DEVICE,
     USER_SEVERITY_CHOICES,
 )
+from .groups import validate_groups
 from .records import RecordError, clean_text, validate_core_payload, validate_label_payload
 from .severity_rules import validate_severity_rule, validate_severity_rules
 
@@ -143,11 +177,13 @@ _FLOW_TEXT = {
         "add_label": "＋ Add label",
         "delete": "Delete",
         "done": "✔ Done and save",
+        "no_group": "No group",
     },
     "zh": {
         "add_label": "＋ 新增子標籤",
         "delete": "刪除",
         "done": "✔ 完成並儲存",
+        "no_group": "不歸屬群組",
     },
 }
 
@@ -174,8 +210,6 @@ _OPTIONS_TEXT = {
         "audit": "📋 Audit log",
         "planned_back": "← Back to tabs",
         "planned_devices": "Devices & sub-cards are managed on this integration's subentry pages.",
-        "planned_groups": "Group labels arrive with M6.",
-        "planned_audit": "Audit log arrives with M6.",
         "add_rule": "＋ Add rule",
         "done": "✔ Done and save",
         "delete": "Delete",
@@ -183,6 +217,16 @@ _OPTIONS_TEXT = {
         "down": "↓ Move down",
         "add_alert": "＋ Add alert rule",
         "test": "🔔 Test call",
+        "add_group": "＋ Add group",
+        "members": "members",
+        "audit_filter": "⚙ Filter",
+        "audit_export": "📤 Export CSV",
+        "audit_clear": "✕ Clear filters",
+        "no_audit_rows": "(no audit rows)",
+        "all_devices": "All devices",
+        "all_levels": "All levels",
+        "export_failed": "Export failed",
+        "export_done": "📤 Exported {count} rows → {name}",
     },
     "zh": {
         "devices": "📱 裝置與子卡",
@@ -192,8 +236,6 @@ _OPTIONS_TEXT = {
         "audit": "📋 稽核記錄",
         "planned_back": "← 返回分頁",
         "planned_devices": "裝置與子卡在本整合頁面的 subentry 管理(新增/編輯監視裝置)。",
-        "planned_groups": "群組標籤將於 M6 實作。",
-        "planned_audit": "稽核記錄將於 M6 實作。",
         "add_rule": "＋ 新增規則",
         "done": "✔ 完成並儲存",
         "delete": "刪除",
@@ -201,6 +243,16 @@ _OPTIONS_TEXT = {
         "down": "↓ 下移",
         "add_alert": "＋ 新增告警規則",
         "test": "🔔 測試呼叫",
+        "add_group": "＋ 新增群組",
+        "members": "成員",
+        "audit_filter": "⚙ 篩選",
+        "audit_export": "📤 匯出 CSV",
+        "audit_clear": "✕ 清除篩選",
+        "no_audit_rows": "(無稽核記錄)",
+        "all_devices": "全部裝置",
+        "all_levels": "全部等級",
+        "export_failed": "匯出失敗",
+        "export_done": "📤 已匯出 {count} 筆 → {name}",
     },
 }
 
@@ -265,7 +317,11 @@ def _mode_options(language: str) -> list[dict[str, str]]:
     return [{"value": mode, "label": labels[mode]} for mode in DISPLAY_MODES]
 
 
-def _core_schema(values: dict[str, Any], language: str) -> vol.Schema:
+def _core_schema(
+    values: dict[str, Any],
+    language: str,
+    group_options: list[dict[str, str]] | None = None,
+) -> vol.Schema:
     """Device core form; ``values`` prefills the reconfigure path."""
     return vol.Schema(
         {
@@ -287,8 +343,42 @@ def _core_schema(values: dict[str, Any], language: str) -> vol.Schema:
                 CONF_REP_ATTRIBUTE,
                 description={"suggested_value": values.get(CONF_REP_ATTRIBUTE)},
             ): selector.TextSelector(selector.TextSelectorConfig()),
+            vol.Required(
+                CONF_GROUP_ID,
+                default=values.get(CONF_GROUP_ID) or NO_GROUP_VALUE,
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=group_options
+                    or [{"value": NO_GROUP_VALUE, "label": NO_GROUP_VALUE}]
+                )
+            ),
         }
     )
+
+
+def _group_option_list(
+    groups: Any, stored: str | None, no_group_label: str
+) -> list[dict[str, str]]:
+    """Group picker choices: no-group sentinel + every defined group.
+
+    A stored id whose group was deleted stays visible (labelled) so the
+    reconfigure form can round-trip; membership projections treat it as
+    "no group" (docs/03 §2.1 dangling tolerance).
+    """
+    choices: list[dict[str, str]] = [
+        {"value": NO_GROUP_VALUE, "label": no_group_label}
+    ]
+    if isinstance(groups, dict):
+        for gid, group in groups.items():
+            if not isinstance(gid, str) or not isinstance(group, dict):
+                continue
+            name = group.get("name")
+            choices.append(
+                {"value": gid, "label": name if isinstance(name, str) and name else gid}
+            )
+    if stored and stored not in {choice["value"] for choice in choices}:
+        choices.insert(1, {"value": stored, "label": f"{stored}(已刪除的群組)"})
+    return choices
 
 
 def _label_schema(defaults: dict[str, Any], language: str) -> vol.Schema:
@@ -456,6 +546,13 @@ class DeviceSubentryFlow(ConfigSubentryFlow):
             "reconfigure", user_input, defaults=dict(self._reconfigure_subentry.data)
         )
 
+    def _entry_groups(self) -> dict[str, Any]:
+        """Group definitions from entry options; corrupt → no groups."""
+        try:
+            return validate_groups(self._get_entry().options.get(CONF_GROUPS))
+        except RecordError:
+            return {}
+
     async def _async_core_step(
         self,
         step_id: str,
@@ -464,8 +561,11 @@ class DeviceSubentryFlow(ConfigSubentryFlow):
     ):
         errors: dict[str, str] = {}
         if user_input is not None:
+            payload = dict(user_input)
+            if payload.get(CONF_GROUP_ID) == NO_GROUP_VALUE:
+                payload[CONF_GROUP_ID] = None
             try:
-                core = validate_core_payload(user_input)
+                core = validate_core_payload(payload)
             except RecordError as err:
                 errors[err.field] = err.reason
             if not errors:
@@ -473,7 +573,16 @@ class DeviceSubentryFlow(ConfigSubentryFlow):
             if not errors:
                 self._core = core
                 return await self.async_step_labels()
-        schema = _core_schema(defaults or {}, _language(self.hass))
+        stored_defaults = defaults or {}
+        schema = _core_schema(
+            stored_defaults,
+            _language(self.hass),
+            _group_option_list(
+                self._entry_groups(),
+                stored_defaults.get(CONF_GROUP_ID),
+                self._text["no_group"],
+            ),
+        )
         return self.async_show_form(step_id=step_id, data_schema=schema, errors=errors)
 
     async def async_step_labels(self, user_input: dict[str, Any] | None = None):
@@ -598,6 +707,16 @@ class CenterOptionsFlow(OptionsFlow):
         self._alerts: list[dict[str, Any]] | None = None
         self._edit_index: int | None = None
         self._planned_tab: str = OPTIONS_TAB_DEVICES
+        # M6: groups tab + audit tab session state.
+        self._groups: dict[str, Any] | None = None
+        self._edit_group_id: str | None = None
+        self._audit_filter: dict[str, Any] = {
+            "device_id": None,
+            "severity": None,
+            "days": None,
+        }
+        self._audit_retention: int | None = None
+        self._audit_last_export: str | None = None
 
     @property
     def _text(self) -> dict[str, str]:
@@ -626,11 +745,11 @@ class CenterOptionsFlow(OptionsFlow):
                 return await self.async_step_rules()
             if tab == OPTIONS_TAB_ALERTS:
                 return await self.async_step_alerts()
-            if tab in (
-                OPTIONS_TAB_DEVICES,
-                OPTIONS_TAB_GROUPS,
-                OPTIONS_TAB_AUDIT,
-            ):
+            if tab == OPTIONS_TAB_GROUPS:
+                return await self.async_step_groups()
+            if tab == OPTIONS_TAB_AUDIT:
+                return await self.async_step_audit()
+            if tab == OPTIONS_TAB_DEVICES:
                 self._planned_tab = tab
                 return await self.async_step_planned()
             return await self.async_step_init()
@@ -657,8 +776,6 @@ class CenterOptionsFlow(OptionsFlow):
             return await self.async_step_init()
         note = {
             OPTIONS_TAB_DEVICES: "planned_devices",
-            OPTIONS_TAB_GROUPS: "planned_groups",
-            OPTIONS_TAB_AUDIT: "planned_audit",
         }.get(self._planned_tab, "planned_devices")
         schema = vol.Schema(
             {
@@ -1099,4 +1216,315 @@ class CenterOptionsFlow(OptionsFlow):
             **self.config_entry.options,
             CONF_ALERT_RULES: self._current_alerts(),
         }
+        return self.async_create_entry(title="", data=options)
+
+    # -- groups tab (M6, docs/02 §9.3 p4) --------------------------------------
+
+    def _current_groups(self) -> dict[str, Any]:
+        """Group definitions held by this flow (loaded once from options)."""
+        if self._groups is None:
+            try:
+                self._groups = validate_groups(
+                    self.config_entry.options.get(CONF_GROUPS)
+                )
+            except RecordError:
+                # Corrupt definitions must not brick the options UI; the
+                # runtime already fell back to no groups.
+                self._groups = {}
+        return self._groups
+
+    def _group_member_count(self, group_id: str) -> int:
+        count = 0
+        for subentry in self.config_entry.subentries.values():
+            if subentry.subentry_type != SUBENTRY_TYPE_DEVICE:
+                continue
+            if subentry.data.get(CONF_GROUP_ID) == group_id:
+                count += 1
+        return count
+
+    async def async_step_groups(self, user_input: dict[str, Any] | None = None):
+        """Group list with dropdown navigation; membership lives on subentries."""
+        groups = self._current_groups()
+        items = list(groups.items())
+        if user_input is not None:
+            action = user_input.get(CONF_GROUP_ACTION) or ""
+            if action == ACTION_ADD_GROUP:
+                self._edit_group_id = None
+                return await self.async_step_group()
+            if action.startswith(ACTION_EDIT_PREFIX):
+                index = parse_action_index(action, ACTION_EDIT_PREFIX)
+                if index is not None and 0 <= index < len(items):
+                    self._edit_group_id = items[index][0]
+                    return await self.async_step_group()
+                return await self.async_step_groups()
+            if action.startswith(ACTION_DELETE_PREFIX):
+                index = parse_action_index(action, ACTION_DELETE_PREFIX)
+                if index is not None and 0 <= index < len(items):
+                    # Members keep a dangling group_id — projections treat
+                    # it as "no group" (docs/03 §2.1 dangling tolerance).
+                    groups.pop(items[index][0], None)
+                return await self.async_step_groups()
+            if action == ACTION_DONE:
+                return self._finish_groups()
+            return await self.async_step_groups()
+        options: list[dict[str, str]] = [
+            {"value": ACTION_ADD_GROUP, "label": self._text["add_group"]}
+        ]
+        for index, (group_id, group) in enumerate(items):
+            members = self._group_member_count(group_id)
+            row = (
+                f"🏷 {group.get('name') or group_id}"
+                f"（{members} {self._text['members']}）"
+            )
+            options.append(
+                {"value": f"{ACTION_EDIT_PREFIX}{index}", "label": f"✎ {row}"}
+            )
+            options.append(
+                {
+                    "value": f"{ACTION_DELETE_PREFIX}{index}",
+                    "label": f"🗑 {self._text['delete']}｜{row}",
+                }
+            )
+        options.append({"value": ACTION_DONE, "label": self._text["done"]})
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_GROUP_ACTION): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=options)
+                ),
+            }
+        )
+        return self.async_show_form(step_id="groups", data_schema=schema)
+
+    async def async_step_group(self, user_input: dict[str, Any] | None = None):
+        """Add or rename one group; ids are generated, never name-derived."""
+        errors: dict[str, str] = {}
+        groups = self._current_groups()
+        editing = self._edit_group_id is not None and self._edit_group_id in groups
+        default_name = (
+            str(groups[self._edit_group_id].get("name") or "") if editing else ""
+        )
+        if user_input is not None:
+            name = (user_input.get(CONF_GROUP_NAME) or "").strip()
+            if (
+                not name
+                or len(name) > GROUP_NAME_MAX_CHARS
+                or (not editing and len(groups) >= MAX_GROUPS)
+            ):
+                errors[CONF_GROUP_NAME] = "invalid_groups"
+            else:
+                if editing:
+                    # Renaming keeps the id stable (membership references it).
+                    groups[self._edit_group_id] = {"name": name}
+                else:
+                    groups[uuid4().hex] = {"name": name}
+                return await self.async_step_groups()
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_GROUP_NAME, default=default_name): (
+                    selector.TextSelector(selector.TextSelectorConfig())
+                ),
+            }
+        )
+        return self.async_show_form(step_id="group", data_schema=schema, errors=errors)
+
+    def _finish_groups(self):
+        options = {**self.config_entry.options, CONF_GROUPS: self._current_groups()}
+        return self.async_create_entry(title="", data=options)
+
+    # -- audit tab (M6, docs/02 §9.3 p5) ----------------------------------------
+
+    def _audit_runtime(self) -> Any:
+        return self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+
+    def _audit_rows(self) -> list[dict[str, Any]]:
+        runtime = self._audit_runtime()
+        ring = getattr(runtime, "audit_ring", None) if runtime is not None else None
+        if ring is None:
+            return []
+        audit_filter = self._audit_filter
+        rows = ring.query(
+            device_id=audit_filter.get("device_id"),
+            severity=audit_filter.get("severity"),
+            days=audit_filter.get("days"),
+        )
+        return rows[-AUDIT_TAB_ROWS:][::-1]  # newest first, bounded
+
+    @staticmethod
+    def _audit_row_label(row: Mapping[str, Any]) -> str:
+        stamp = str(row.get(AUDIT_TS_KEY) or "")[5:16].replace("T", " ")
+        severity = row.get(AUDIT_SEVERITY_KEY) or "—"
+        action = row.get(AUDIT_ACTION_KEY) or "—"
+        old = row.get(AUDIT_OLD_KEY) or "—"
+        new = row.get(AUDIT_NEW_KEY) or "—"
+        return (
+            f"{stamp}｜{row.get(AUDIT_ENTITY_KEY, '?')}"
+            f"｜{old}→{new}｜{severity}｜{action}｜{row.get(AUDIT_SOURCE_KEY, '?')}"
+        )
+
+    async def async_step_audit(self, user_input: dict[str, Any] | None = None):
+        """Recent audit rows + filter/export/clear actions (same ledger as
+        the export_audit service and the drawer subset)."""
+        if user_input is not None:
+            action = user_input.get(CONF_AUDIT_ACTION) or ""
+            if action == ACTION_AUDIT_FILTER:
+                return await self.async_step_audit_filter()
+            if action == ACTION_AUDIT_EXPORT:
+                await self._export_audit()
+                return await self.async_step_audit()
+            if action == ACTION_AUDIT_CLEAR:
+                self._audit_filter = {
+                    "device_id": None,
+                    "severity": None,
+                    "days": None,
+                }
+                return await self.async_step_audit()
+            if action == ACTION_DONE:
+                return self._finish_audit()
+            return await self.async_step_audit()  # row:* re-shows (no-op)
+        rows = self._audit_rows()
+        options: list[dict[str, str]] = []
+        if self._audit_last_export:
+            options.append({"value": "row:-1", "label": self._audit_last_export})
+        options.append(
+            {"value": ACTION_AUDIT_FILTER, "label": self._text["audit_filter"]}
+        )
+        options.append(
+            {"value": ACTION_AUDIT_EXPORT, "label": self._text["audit_export"]}
+        )
+        if any(self._audit_filter.values()):
+            options.append(
+                {"value": ACTION_AUDIT_CLEAR, "label": self._text["audit_clear"]}
+            )
+        if rows:
+            for index in range(len(rows)):
+                options.append(
+                    {"value": f"row:{index}", "label": self._audit_row_label(rows[index])}
+                )
+        else:
+            options.append({"value": "row:-2", "label": self._text["no_audit_rows"]})
+        options.append({"value": ACTION_DONE, "label": self._text["done"]})
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_AUDIT_ACTION): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=options)
+                ),
+            }
+        )
+        return self.async_show_form(step_id="audit", data_schema=schema)
+
+    async def async_step_audit_filter(
+        self, user_input: dict[str, Any] | None = None
+    ):
+        """Device/level/days filters + the retention-days setting."""
+        audit_filter = self._audit_filter
+        if user_input is not None:
+            try:
+                days = int(user_input.get(CONF_AUDIT_DAYS))
+            except (TypeError, ValueError):
+                days = None
+            try:
+                retention = int(user_input.get(CONF_AUDIT_RETENTION))
+            except (TypeError, ValueError):
+                retention = None
+            device = user_input.get(CONF_AUDIT_DEVICE)
+            severity = user_input.get(CONF_AUDIT_SEVERITY)
+            self._audit_filter = {
+                "device_id": device if device not in (None, "", "__all__") else None,
+                "severity": (
+                    severity if severity not in (None, "", "__all__") else None
+                ),
+                # 3650 = "show everything" sentinel → no window filter.
+                "days": days if days is not None and days < MAX_AUDIT_RETENTION_DAYS else None,
+            }
+            if retention is not None:
+                self._audit_retention = retention
+            return await self.async_step_audit()
+        runtime = self._audit_runtime()
+        devices = getattr(runtime, "devices", {}) if runtime is not None else {}
+        text = self._text
+        device_options: list[dict[str, str]] = [
+            {"value": "__all__", "label": text["all_devices"]}
+        ]
+        for subentry_id, record in devices.items():
+            label = record.name or record.title or subentry_id
+            device_options.append({"value": subentry_id, "label": str(label)})
+        severity_options: list[dict[str, str]] = [
+            {"value": "__all__", "label": text["all_levels"]}
+        ]
+        severity_options.extend(
+            {"value": level, "label": level} for level in SEVERITY_LEVELS
+        )
+        try:
+            current_retention = int(
+                self.config_entry.options.get(CONF_AUDIT_RETENTION_DAYS)
+            )
+        except (TypeError, ValueError):
+            current_retention = DEFAULT_AUDIT_RETENTION_DAYS
+        if not 1 <= current_retention <= MAX_AUDIT_RETENTION_DAYS:
+            current_retention = DEFAULT_AUDIT_RETENTION_DAYS
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_AUDIT_DEVICE,
+                    default=audit_filter.get("device_id") or "__all__",
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=device_options)
+                ),
+                vol.Required(
+                    CONF_AUDIT_SEVERITY,
+                    default=audit_filter.get("severity") or "__all__",
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=severity_options)
+                ),
+                vol.Required(
+                    CONF_AUDIT_DAYS,
+                    default=audit_filter.get("days") or MAX_AUDIT_RETENTION_DAYS,
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        mode="box", min=1, max=MAX_AUDIT_RETENTION_DAYS, step=1
+                    )
+                ),
+                vol.Required(
+                    CONF_AUDIT_RETENTION,
+                    default=self._audit_retention or current_retention,
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        mode="box", min=1, max=MAX_AUDIT_RETENTION_DAYS, step=1
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(step_id="audit_filter", data_schema=schema)
+
+    async def _export_audit(self) -> None:
+        """One export through the real service — same code path callers use."""
+        audit_filter = self._audit_filter
+        payload: dict[str, Any] = {CONF_SERVICE_ENTRY_ID: self.config_entry.entry_id}
+        if audit_filter.get("device_id"):
+            payload[CONF_DEVICE_ID] = audit_filter["device_id"]
+        if audit_filter.get("severity"):
+            payload[CONF_SERVICE_SEVERITY] = audit_filter["severity"]
+        if audit_filter.get("days"):
+            payload[CONF_SERVICE_DAYS] = audit_filter["days"]
+        try:
+            result = await self.hass.services.async_call(
+                DOMAIN,
+                SERVICE_EXPORT_AUDIT,
+                payload,
+                blocking=True,
+                return_response=True,
+            )
+        except Exception as err:  # noqa: BLE001 - surfaced as a list row
+            _LOGGER.error("audit export failed: %s", err)
+            self._audit_last_export = f"📤 {self._text['export_failed']}"
+            return
+        result = result if isinstance(result, dict) else {}
+        self._audit_last_export = self._text["export_done"].format(
+            count=result.get("record_count", 0), name=result.get("filename", "")
+        )
+
+    def _finish_audit(self):
+        options = dict(self.config_entry.options)
+        if self._audit_retention is not None:
+            options[CONF_AUDIT_RETENTION_DAYS] = self._audit_retention
         return self.async_create_entry(title="", data=options)

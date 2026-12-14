@@ -14,12 +14,14 @@ from typing import Any
 
 from .const import (
     CONF_DEVICE_ID,
+    CONF_GROUP_ID,
     CONF_LABELS,
     CONF_NAME,
     CONF_REP_ATTRIBUTE,
     CONF_REP_ENTITY,
     CONF_REP_MODE,
     DISPLAY_MODES,
+    GROUP_ID_PATTERN,
     LABEL_ATTRIBUTE_KEY,
     LABEL_ENTITY_KEY,
     LABEL_MODE_KEY,
@@ -31,6 +33,7 @@ from .const import (
 
 ENTITY_ID_RE = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 DEVICE_ID_RE = re.compile(r"^[0-9a-zA-Z_-]+$")
+GROUP_ID_RE = re.compile(GROUP_ID_PATTERN)
 
 CORE_KEYS = frozenset(
     {
@@ -40,6 +43,7 @@ CORE_KEYS = frozenset(
         CONF_REP_MODE,
         CONF_REP_ATTRIBUTE,
         CONF_LABELS,
+        CONF_GROUP_ID,
     }
 )
 LABEL_KEYS = frozenset(
@@ -122,6 +126,12 @@ def validate_core_payload(raw: Any) -> dict[str, Any]:
         raise RecordError(CONF_REP_ATTRIBUTE, "attribute_required")
     if rep_mode != "attribute":
         rep_attribute = None
+    # M6 group membership (docs/03 §2.1): optional; a dangling id is fine
+    # (projects as "no group"), a malformed id means tampering.
+    group_id = clean_text(raw.get(CONF_GROUP_ID)) or None
+    if group_id is not None:
+        if len(group_id) > 64 or not GROUP_ID_RE.fullmatch(group_id):
+            raise RecordError(CONF_GROUP_ID, "invalid_group_id")
     raw_labels = raw.get(CONF_LABELS) or []
     if not isinstance(raw_labels, list):
         raise RecordError(CONF_LABELS, "invalid_labels")
@@ -140,6 +150,7 @@ def validate_core_payload(raw: Any) -> dict[str, Any]:
         CONF_REP_MODE: rep_mode,
         CONF_REP_ATTRIBUTE: rep_attribute,
         CONF_LABELS: labels,
+        CONF_GROUP_ID: group_id,
     }
 
 
@@ -173,6 +184,7 @@ class DeviceRecord:
     rep_mode: str
     rep_attribute: str | None
     labels: tuple[LabelRecord, ...]
+    group_id: str | None = None  # M6: dangling ids project as "no group"
 
     @classmethod
     def from_subentry(
@@ -189,6 +201,7 @@ class DeviceRecord:
             rep_mode=payload[CONF_REP_MODE],
             rep_attribute=payload[CONF_REP_ATTRIBUTE],
             labels=tuple(LabelRecord(**item) for item in payload[CONF_LABELS]),
+            group_id=payload[CONF_GROUP_ID],
         )
 
     @property

@@ -108,6 +108,19 @@ class FakeShadowRoot {
       });
       this.controls.push(control);
     }
+    // M6: group filter chips (data-group). Captured WITH the id when
+    // present (the clear button) so one control serves both the class and
+    // the #id query — the id pass below then dedupes against it.
+    for (const match of value.matchAll(/<button\b[^>]*class="(group-chip[^"]*)"[^>]*>/g)) {
+      const attrs = match[0];
+      const control = new FakeControl({
+        tagName: "BUTTON",
+        className: match[1],
+        id: decode(attrs.match(/\bid="([^"]*)"/)?.[1] || ""),
+        dataset: { group: decode(attrs.match(/data-group="([^"]*)"/)?.[1]) },
+      });
+      this.controls.push(control);
+    }
     // The shell wrapper carries data-mode / data-width (plus the M4
     // arrange class — captured via the full token list).
     for (const match of value.matchAll(/<div\b[^>]*class="(shell[^"]*)"[^>]*>/g)) {

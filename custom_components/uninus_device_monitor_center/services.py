@@ -10,6 +10,8 @@ without a reload (card re-render shows it immediately).
 from __future__ import annotations
 
 import logging
+import os
+from datetime import UTC, datetime
 from typing import Any
 
 import voluptuous as vol
@@ -18,14 +20,21 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 
+from .audit_store import render_csv, sha256_text
 from .const import (
+    CONF_DEVICE_ID,
     CONF_DISPLAY_ORDER,
+    CONF_SERVICE_DAYS,
     CONF_SERVICE_ENTRY_ID,
     CONF_SERVICE_RULE_ID,
+    CONF_SERVICE_SEVERITY,
     CONF_SERVICE_SUBENTRY_IDS,
     DOMAIN,
+    MAX_AUDIT_RETENTION_DAYS,
+    SERVICE_EXPORT_AUDIT,
     SERVICE_SET_DISPLAY_ORDER,
     SERVICE_TEST_ALERT_RULE,
+    SEVERITY_LEVELS,
     SUBENTRY_TYPE_DEVICE,
 )
 
@@ -44,6 +53,28 @@ TEST_ALERT_SCHEMA = vol.Schema(
         vol.Required(CONF_SERVICE_RULE_ID): cv.string,
     }
 )
+
+EXPORT_AUDIT_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_SERVICE_ENTRY_ID): cv.string,
+        vol.Optional(CONF_DEVICE_ID): cv.string,
+        vol.Optional(CONF_SERVICE_SEVERITY): vol.In(SEVERITY_LEVELS),
+        vol.Optional(CONF_SERVICE_DAYS): vol.All(
+            vol.Coerce(int), vol.Range(min=1, max=MAX_AUDIT_RETENTION_DAYS)
+        ),
+    }
+)
+
+
+def _write_export(path: str, text: str) -> None:
+    """Synchronous file write for the executor (mkdir + write + flush)."""
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
 
 
 def ordered_subentry_ids(entry: ConfigEntry, requested: list[str]) -> list[str]:
@@ -122,4 +153,55 @@ def async_register_services(hass: HomeAssistant) -> None:
             SERVICE_TEST_ALERT_RULE,
             handle_test_alert_rule,
             schema=TEST_ALERT_SCHEMA,
+        )
+
+    if not hass.services.has_service(DOMAIN, SERVICE_EXPORT_AUDIT):
+
+        async def handle_export_audit(call: ServiceCall) -> dict[str, Any]:
+            """Query the ledger, write a canonical CSV, return its receipt.
+
+            docs/03 §3.3: export_audit service → CSV. The receipt (path,
+            record_count, sha256, byte_length) rides the service response so
+            callers and tests can verify the export without reading the file.
+            """
+            entry_id = call.data[CONF_SERVICE_ENTRY_ID]
+            entry = hass.config_entries.async_get_entry(entry_id)
+            runtime = hass.data.get(DOMAIN, {}).get(entry_id)
+            if entry is None or entry.domain != DOMAIN or runtime is None:
+                raise HomeAssistantError(f"unknown monitoring center {entry_id}")
+            ring = getattr(runtime, "audit_ring", None)
+            if ring is None:
+                raise HomeAssistantError(
+                    f"monitoring center {entry_id} has no audit ledger"
+                )
+            rows = ring.query(
+                device_id=call.data.get(CONF_DEVICE_ID),
+                severity=call.data.get(CONF_SERVICE_SEVERITY),
+                days=call.data.get(CONF_SERVICE_DAYS),
+            )
+            csv_text = render_csv(rows)
+            stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+            filename = f"audit_{entry_id}_{stamp}.csv"
+            path = os.path.join(hass.config.path(DOMAIN, "exports"), filename)
+            await hass.async_add_executor_job(_write_export, path, csv_text)
+            _LOGGER.info(
+                "audit export: %s (%d rows, sha256 %s)",
+                path,
+                len(rows),
+                sha256_text(csv_text)[:12],
+            )
+            return {
+                "path": path,
+                "filename": filename,
+                "record_count": len(rows),
+                "sha256": sha256_text(csv_text),
+                "byte_length": len(csv_text.encode("utf-8")),
+            }
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_EXPORT_AUDIT,
+            handle_export_audit,
+            schema=EXPORT_AUDIT_SCHEMA,
+            supports_response=True,
         )

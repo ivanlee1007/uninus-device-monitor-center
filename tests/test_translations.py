@@ -25,7 +25,18 @@ STEP_FIELDS = {
     "labels": {"label_action"},
     "label": {"label_entity", "label_mode", "label_attribute", "label_severity"},
 }
-OPTIONS_STEPS = {"init", "rules", "rule", "alerts", "alert", "planned"}
+OPTIONS_STEPS = {
+    "init",
+    "rules",
+    "rule",
+    "alerts",
+    "alert",
+    "groups",
+    "group",
+    "audit",
+    "audit_filter",
+    "planned",
+}
 EXPECTED_ERRORS = {
     "attribute_required",
     "device_already_monitored",
@@ -36,6 +47,7 @@ EXPECTED_ERRORS = {
     "entity_not_in_device",
     "invalid_device_id",
     "invalid_entity_id",
+    "invalid_group_id",
     "invalid_label",
     "invalid_labels",
     "invalid_mode",
@@ -53,6 +65,7 @@ EXPECTED_OPTIONS_ERRORS = {
     "invalid_condition_value",
     "invalid_cooldown",
     "invalid_data",
+    "invalid_groups",
     "invalid_rule",
     "invalid_rules",
     "invalid_severity",
@@ -84,11 +97,11 @@ def _reason_scan(path: Path) -> set:
     return reasons
 
 
-# config_flow hosts BOTH surfaces (subentry + options). These two literals are
-# alert-tab form pre-checks (JSON/int parse) whose canonical reasons live in
-# the options error section — the rule models emit the same codes — so they
-# are excluded from the subentry comparison and each section matches exactly.
-_OPTIONS_ONLY_FLOW_LITERALS = {"invalid_data", "invalid_cooldown"}
+# config_flow hosts BOTH surfaces (subentry + options). These literals are
+# options-surface form pre-checks whose canonical reasons live in the options
+# error section — the rule/group models emit the same codes — so they are
+# excluded from the subentry comparison and each section matches exactly.
+_OPTIONS_ONLY_FLOW_LITERALS = {"invalid_data", "invalid_cooldown", "invalid_groups"}
 
 
 def subentry_reasons() -> set:
@@ -99,7 +112,11 @@ def subentry_reasons() -> set:
 
 def rules_reasons() -> set:
     """Reasons emittable by the rule models (options flow errors)."""
-    return _reason_scan(PKG / "severity_rules.py") | _reason_scan(PKG / "alert_rules.py")
+    return (
+        _reason_scan(PKG / "severity_rules.py")
+        | _reason_scan(PKG / "alert_rules.py")
+        | _reason_scan(PKG / "groups.py")
+    )
 
 
 class TranslationContractTests(unittest.TestCase):
@@ -192,6 +209,7 @@ class TranslationContractTests(unittest.TestCase):
         expected_fields = {
             "set_display_order": {"entry_id", "subentry_ids"},
             "test_alert_rule": {"entry_id", "rule_id"},
+            "export_audit": {"entry_id", "device_id", "severity", "days"},
         }
         for locale_name, locale in (
             ("strings", self.strings),

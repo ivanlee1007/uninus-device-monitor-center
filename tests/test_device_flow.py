@@ -74,7 +74,8 @@ class DeviceSubentryFlowTests(NativeCase):
         self.assertEqual("form", form["type"])
         self.assertEqual("user", form["step_id"])
         self.assertEqual(
-            {"name", "device_id", "rep_entity", "rep_mode", "rep_attribute"},
+            {"name", "device_id", "rep_entity", "rep_mode", "rep_attribute",
+             "group_id"},
             schema_fields(form["data_schema"]),
         )
 
@@ -322,6 +323,33 @@ class DeviceSubentryFlowTests(NativeCase):
         )
         form = await flow.async_step_reconfigure(None)
         self.assertEqual("reconfigure", form["step_id"])
+
+
+class TestGroupOptionList(unittest.TestCase):
+    """M6: the group picker's choice list (pure helper)."""
+
+    def test_shapes_and_dangling_stored_value(self):
+        from custom_components.uninus_device_monitor_center.config_flow import (
+            _group_option_list,
+        )
+
+        choices = _group_option_list({"g1": {"name": "A 區"}}, "gone", "不歸屬")
+        self.assertEqual("__no_group__", choices[0]["value"])
+        self.assertEqual("不歸屬", choices[0]["label"])
+        # the dangling stored value is inserted right after the sentinel
+        # (the reconfigure form must round-trip it visibly)
+        self.assertEqual("gone", choices[1]["value"])
+        self.assertIn("已刪除", choices[1]["label"])
+        self.assertEqual("g1", choices[2]["value"])
+        self.assertEqual("A 區", choices[2]["label"])
+
+    def test_corrupt_groups_yield_sentinel_only(self):
+        from custom_components.uninus_device_monitor_center.config_flow import (
+            _group_option_list,
+        )
+
+        choices = _group_option_list("not-a-dict", None, "No group")
+        self.assertEqual([{"value": "__no_group__", "label": "No group"}], choices)
 
 
 if __name__ == "__main__":

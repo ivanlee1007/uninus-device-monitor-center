@@ -7,7 +7,7 @@ SUBENTRY_TYPE_DEVICE = "device"
 
 # Version contract: manifest.json version == pyproject version == CARD_VERSION
 # == the card JS ``CARD_VERSION`` constant (tests/test_version_contract.py).
-CARD_VERSION = "0.5.1"
+CARD_VERSION = "0.6.0"
 
 DEFAULT_CENTER_NAME = "UNiNUS Device Monitoring Center"
 DEFAULT_DEVICE_TITLE_FALLBACK = "Device"
@@ -148,3 +148,72 @@ ACTION_ALERT_TEST_PREFIX = "test:"
 # test_alert_rule service (docs/03 §3.2: 測試呼叫走真實 ServiceRegistry).
 SERVICE_TEST_ALERT_RULE = "test_alert_rule"
 CONF_SERVICE_RULE_ID = "rule_id"
+
+# -- M6: audit ledger + groups + CSV export (docs/02 §9.3 p4/p5, docs/03 §2.1/§3.3)
+
+# Entry options keys ("contain the key" semantics like the other option lists).
+CONF_GROUPS = "groups"  # {id: {name}} — membership lives on subentries (group_id)
+CONF_AUDIT_RETENTION_DAYS = "audit_retention_days"
+DEFAULT_AUDIT_RETENTION_DAYS = 90
+MIN_AUDIT_RETENTION_DAYS = 1
+MAX_AUDIT_RETENTION_DAYS = 3650
+
+# Group model (docs/03 §2.1): id → {name}; members via subentry.group_id.
+MAX_GROUPS = 50
+GROUP_NAME_MAX_CHARS = 120
+GROUP_ID_PATTERN = r"[a-z0-9_-]{1,64}"
+GROUP_NAME_KEY = "name"
+
+# Device subentry payload key: group membership. Missing/None = no group;
+# a dangling id (group deleted later) projects as "no group", never bricks.
+CONF_GROUP_ID = "group_id"
+
+# Audit record canonical keys (docs/03 §3.3: 時間、entity、舊→新值、等級、
+# 連動動作、觸發來源).
+AUDIT_TS_KEY = "ts"
+AUDIT_ENTITY_KEY = "entity_id"
+AUDIT_DEVICE_KEY = "device_id"  # subentry id (stable identity)
+AUDIT_OLD_KEY = "old_value"
+AUDIT_NEW_KEY = "new_value"
+AUDIT_SEVERITY_KEY = "severity"
+AUDIT_ACTION_KEY = "action"
+AUDIT_SOURCE_KEY = "source"
+AUDIT_SOURCES = ("state_event", "tick", "test", "manual")
+MAX_AUDIT_VALUE_CHARS = 200
+MAX_AUDIT_ENTITY_CHARS = 128
+MAX_AUDIT_ACTION_CHARS = 200
+MAX_AUDIT_RECORDS = 5000  # ring-buffer cap; compaction trims to the newest
+MAX_AUDIT_EXPORT_RECORDS = 5000
+AUDIT_CSV_COLUMNS = (
+    AUDIT_TS_KEY,
+    AUDIT_DEVICE_KEY,
+    AUDIT_ENTITY_KEY,
+    AUDIT_OLD_KEY,
+    AUDIT_NEW_KEY,
+    AUDIT_SEVERITY_KEY,
+    AUDIT_ACTION_KEY,
+    AUDIT_SOURCE_KEY,
+)
+# Drawer projection bound (docs/02 §6: 最近稽核 — same source as the tab).
+AUDIT_DRAWER_ROWS = 5
+# Audit tab list bound (docs/02 §9.3 p5 table).
+AUDIT_TAB_ROWS = 30
+
+# Options-flow form/action keys (groups + audit tabs).
+CONF_GROUP_ACTION = "group_action"
+CONF_GROUP_NAME = "group_name"
+CONF_AUDIT_ACTION = "audit_action"
+CONF_AUDIT_DEVICE = "audit_device"
+CONF_AUDIT_SEVERITY = "audit_severity"
+CONF_AUDIT_DAYS = "audit_days"
+CONF_AUDIT_RETENTION = "audit_retention"
+ACTION_ADD_GROUP = "__add_group__"
+ACTION_AUDIT_FILTER = "__audit_filter__"
+ACTION_AUDIT_EXPORT = "__audit_export__"
+ACTION_AUDIT_CLEAR = "__audit_clear__"
+NO_GROUP_VALUE = "__no_group__"
+
+# export_audit service (docs/03 §3.3: export_audit service → CSV).
+SERVICE_EXPORT_AUDIT = "export_audit"
+CONF_SERVICE_SEVERITY = "severity"
+CONF_SERVICE_DAYS = "days"

@@ -29,6 +29,7 @@ def make_record(
     rep_mode: str = "state",
     rep_attribute: str | None = None,
     labels: tuple[LabelRecord, ...] = (),
+    group_id: str | None = None,
 ) -> DeviceRecord:
     return DeviceRecord(
         subentry_id=subentry_id,
@@ -39,6 +40,7 @@ def make_record(
         rep_mode=rep_mode,
         rep_attribute=rep_attribute,
         labels=labels,
+        group_id=group_id,
     )
 
 
@@ -441,6 +443,71 @@ class AlertProjectionTests(unittest.TestCase):
         device = snapshot["centers"][0]["devices"][0]
         self.assertEqual({"active": 0, "rules": []}, device["alerts"])
         self.assertEqual(0, snapshot["totals"]["alerts"])
+
+
+class GroupAuditProjectionTests(unittest.TestCase):
+    """M6: group membership + recent-audit subset ride the snapshot."""
+
+    def setUp(self):
+        self.state = SimpleNamespace(state="on", attributes={}, last_changed=_AWARE)
+        self.providers = dict(
+            device_name_provider=lambda did: {
+                "name": "UM", "manufacturer": None, "model": None,
+            },
+            state_provider=lambda eid: self.state,
+            can_read=lambda eid: True,
+            entity_meta_provider=lambda eid: {
+                "name": eid, "domain": eid.split(".")[0], "device_class": None,
+            },
+        )
+
+    def _snapshot(self, record, groups=None, audit=None):
+        return build_snapshot(
+            [("entry-a", "A", [record], [], [], [], [])],
+            now=_AWARE,
+            groups_by_center=groups,
+            audit_by_device=audit,
+            **self.providers,
+        )
+
+    def test_group_resolves_name_and_dangling_degrades(self):
+        groups = {"entry-a": {"g1": {"name": "A 區"}}}
+        snap = self._snapshot(
+            make_record(subentry_id="sub-a", group_id="g1"), groups=groups
+        )
+        device = snap["centers"][0]["devices"][0]
+        self.assertEqual({"id": "g1", "name": "A 區"}, device["group"])
+        # Dangling group id → empty name, never bricks the device row.
+        snap2 = self._snapshot(
+            make_record(subentry_id="sub-a", group_id="gone"), groups=groups
+        )
+        self.assertEqual(
+            {"id": "gone", "name": ""}, snap2["centers"][0]["devices"][0]["group"]
+        )
+
+    def test_no_groups_projects_empty(self):
+        snap = self._snapshot(make_record())
+        self.assertEqual(
+            {"id": "", "name": ""}, snap["centers"][0]["devices"][0]["group"]
+        )
+
+    def test_audit_rows_pass_through_and_default_empty(self):
+        rows = [{
+            "ts": "2026-12-14T12:00:00+00:00", "entity_id": "sensor.a",
+            "device_id": "sub-a", "old_value": "on", "new_value": "off",
+            "severity": "warning", "action": "", "source": "tick",
+        }]
+        snap = self._snapshot(
+            make_record(subentry_id="sub-a"), audit={"entry-a": {"sub-a": rows}}
+        )
+        self.assertEqual(
+            rows, snap["centers"][0]["devices"][0]["audit"]["rows"]
+        )
+        # A device without rows projects an empty list.
+        snap2 = self._snapshot(
+            make_record(subentry_id="sub-b"), audit={"entry-a": {"sub-a": rows}}
+        )
+        self.assertEqual([], snap2["centers"][0]["devices"][0]["audit"]["rows"])
 
 
 if __name__ == "__main__":

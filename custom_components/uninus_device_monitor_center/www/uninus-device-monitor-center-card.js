@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.5.1";
+const CARD_VERSION = "0.6.0";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -33,6 +33,11 @@ const UI_TEXT = {
     noAlerts: "此等級目前無綁定告警規則",
     noActiveAlerts: "此等級目前無生效中的告警動作",
     testAlert: "測試呼叫",
+    groupAll: "全部",
+    clearFilters: "清除篩選",
+    auditSection: "最近稽核",
+    noAuditRows: "無最近稽核記錄",
+    viewAudit: "查看完整稽核歷史 →",
   },
   en: {
     grid: "Card grid",
@@ -49,6 +54,11 @@ const UI_TEXT = {
     noAlerts: "No alert rules are bound to this level",
     noActiveAlerts: "No active alert actions for this level",
     testAlert: "Test call",
+    groupAll: "All",
+    clearFilters: "Clear filters",
+    auditSection: "Recent audit",
+    noAuditRows: "No recent audit rows",
+    viewAudit: "View full audit history →",
   },
 };
 
@@ -193,6 +203,15 @@ const STYLES = `
   border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 8px;
   background: transparent; color: var(--primary-color, #03a9f4); cursor: pointer; }
 .kpi-alert b { color: var(--warning-color, #e68a00); }
+/* M6: group filter chips + drawer audit section (docs/02 §1/§6) */
+.group-chip { font: inherit; font-size: .85em; padding: 2px 10px;
+  border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 999px;
+  background: transparent; color: var(--primary-text-color, inherit); cursor: pointer; }
+.group-chip.active { background: var(--primary-color, #03a9f4);
+  color: var(--text-primary-color, #fff); border-color: transparent; }
+.group-chip.clear { color: var(--error-color, #db4437); }
+.audit-more { font: inherit; font-size: .85em; margin-top: 6px; padding: 0;
+  border: 0; background: transparent; color: var(--primary-color, #03a9f4); cursor: pointer; }
 .card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dot { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; }
 .dot-ok { background: var(--success-color, #43a047); }
@@ -245,6 +264,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     this._epoch = 0;
     this._pendingTimer = null;
     this._filter = "";
+    this._groupFilter = "";
     this._centerId = null;
     this._drawerSubentryId = null;
     this._resizeObserver = null;
@@ -362,8 +382,17 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
   _visibleDevices(center) {
     if (!center || !Array.isArray(center.devices)) return [];
     const needle = this._filter.trim().toLowerCase();
+    const group = this._groupFilter;
     return center.devices.filter((device) => {
       if (!device || typeof device !== "object") return false;
+      // M6: group chips narrow the list first (docs/02 §1/§2); the search
+      // then applies on top. Both feed the KPI baseline (see _kpiHtml).
+      // The filter holds a group ID (stable identity, names can collide).
+      if (group) {
+        const groupId =
+          device.group && typeof device.group === "object" ? device.group.id : "";
+        if (groupId !== group) return false;
+      }
       if (!needle) return true;
       const rep = device.rep && typeof device.rep === "object" ? device.rep : {};
       const labels = Array.isArray(device.labels) ? device.labels : [];
@@ -382,20 +411,89 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     });
   }
 
+  _groupList(center) {
+    if (!center || !Array.isArray(center.devices)) return [];
+    const groups = [];
+    for (const device of center.devices) {
+      const group =
+        device && device.group && typeof device.group === "object" ? device.group : null;
+      const id = group && typeof group.id === "string" ? group.id : "";
+      const name = group && typeof group.name === "string" ? group.name : "";
+      if (id && name && !groups.some((entry) => entry.id === id)) {
+        groups.push({id, name});
+      }
+    }
+    return groups;
+  }
+
+  _groupChipsHtml(center) {
+    const groups = this._groupList(center);
+    if (!groups.length) return "";
+    const text = UI_TEXT[this._lang()] || UI_TEXT.zh;
+    const chip = (value, label, extra) =>
+      `<button type="button" class="group-chip${extra ? " " + extra : ""}${
+        this._groupFilter === value && value ? " active" : ""
+      }" data-group="${escapeHtml(value)}">${escapeHtml(label)}</button>`;
+    // Chips filter by group ID (names can collide; ids are the stable
+    // identity — docs/03 §2.1).
+    let html = chip("", text.groupAll, this._groupFilter ? "" : " active");
+    for (const group of groups) html += chip(group.id, group.name);
+    if (this._filter.trim() || this._groupFilter) {
+      html += `<button type="button" class="group-chip clear" id="clear-filters">✕ ${escapeHtml(text.clearFilters)}</button>`;
+    }
+    return html;
+  }
+
+  // M6: docs/02 §2 — the KPI baseline is the group+search-filtered list
+  // (quarantined records stay a separate bucket). With no filter active the
+  // recomputation equals the backend counts by construction.
+  _recountDevices(devices) {
+    const entityIds = new Set();
+    const severity = {};
+    let labels = 0;
+    let alerts = 0;
+    for (const device of devices) {
+      if (!device || typeof device !== "object") continue;
+      const deviceLabels = Array.isArray(device.labels) ? device.labels : [];
+      labels += deviceLabels.length;
+      const rep = device.rep && typeof device.rep === "object" ? device.rep : null;
+      if (rep && rep.entity_id) entityIds.add(rep.entity_id);
+      for (const label of deviceLabels) {
+        if (label && label.entity_id) entityIds.add(label.entity_id);
+      }
+      const level =
+        device.severity && typeof device.severity === "object"
+          ? device.severity.level
+          : null;
+      if (level) severity[level] = (severity[level] || 0) + 1;
+      alerts +=
+        device.alerts && typeof device.alerts === "object"
+          ? Number(device.alerts.active || 0)
+          : 0;
+    }
+    return { devices: devices.length, labels, entities: entityIds.size, severity, alerts };
+  }
+
   _kpiHtml(center) {
     const counts =
       center && center.counts && typeof center.counts === "object" ? center.counts : {};
+    // M6: filtered baseline — recompute from the visible list whenever a
+    // group/search filter is active; otherwise trust the backend counts.
+    const filtered = Boolean(this._filter.trim() || this._groupFilter);
+    const shown = filtered
+      ? this._recountDevices(this._visibleDevices(center))
+      : counts;
     const chip = (label, value, extra) =>
       `<span class="kpi${extra ? " " + extra : ""}"><b>${escapeHtml(value)}</b> ${escapeHtml(label)}</span>`;
     const invalid = Number(counts.invalid || 0);
     // M5: 🔔 active-alert count (docs/02 §2 — devices with active alert
-    // actions; the click-to-filter interaction lands with the M6 filters).
-    const alertCount = Number(counts.alerts || 0);
+    // actions; the click-to-filter interaction lands with the M7 filters).
+    const alertCount = Number(shown.alerts || 0);
     const text = UI_TEXT[this._lang()] || UI_TEXT.zh;
     // M3: per-level device counts (docs/02 §2/§6 — KPI counts use the same
     // canonical palette; only non-zero levels are shown, fixed order).
     const severity =
-      counts.severity && typeof counts.severity === "object" ? counts.severity : null;
+      shown.severity && typeof shown.severity === "object" ? shown.severity : null;
     const names = SEVERITY_NAMES[this._lang()] || SEVERITY_NAMES.en;
     let severityChips = "";
     if (severity) {
@@ -410,9 +508,9 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     }
     return (
       '<div class="kpi-row" id="kpi-row">' +
-      chip("監控裝置", Number(counts.devices || 0)) +
-      chip("子標籤", Number(counts.labels || 0)) +
-      chip("監控 entity", Number(counts.entities || 0)) +
+      chip("監控裝置", Number(shown.devices || 0)) +
+      chip("子標籤", Number(shown.labels || 0)) +
+      chip("監控 entity", Number(shown.entities || 0)) +
       (invalid > 0 ? chip("隔離記錄", invalid, "kpi-invalid") : "") +
       severityChips +
       (alertCount > 0
@@ -601,6 +699,39 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       alertSection =
         `<div class="drawer-section"><h4>${escapeHtml(text.alertSection)}</h4>${rows}</div>`;
     }
+    // M6: recent audit rows — the same ledger as the audit tab and the CSV
+    // export (docs/02 §6). The backend ships the bounded subset (newest
+    // first); the card never re-derives it.
+    const auditRows =
+      device.audit && Array.isArray(device.audit.rows) ? device.audit.rows : [];
+    const auditNames = SEVERITY_NAMES[this._lang()] || SEVERITY_NAMES.en;
+    let auditSection;
+    if (!auditRows.length) {
+      auditSection =
+        `<div class="drawer-section"><h4>${escapeHtml(text.auditSection)}</h4>` +
+        `<p class="alert-empty">${escapeHtml(text.noAuditRows)}</p></div>`;
+    } else {
+      const auditRowHtml = auditRows
+        .map((row) => {
+          if (!row || typeof row !== "object") return "";
+          const stamp = String(row.ts || "").slice(5, 16).replace("T", " ");
+          const levelKey = typeof row.severity === "string" ? row.severity : "";
+          const level = auditNames[levelKey] || levelKey;
+          const levelChip = levelKey
+            ? `<span class="sev-chip" style="background:${SEVERITY_DEFAULT_COLORS[levelKey] || "#78909c"}">${escapeHtml(level)}</span>`
+            : "";
+          const action = row.action ? `｜${escapeHtml(row.action)}` : "";
+          return (
+            `<div class="kv"><dt>${escapeHtml(stamp)}</dt>` +
+            `<dd>${escapeHtml(row.entity_id || "")} ${escapeHtml(row.old_value || "—")}→${escapeHtml(row.new_value || "—")} ` +
+            `${levelChip}${action}</dd></div>`
+          );
+        })
+        .join("");
+      auditSection =
+        `<div class="drawer-section"><h4>${escapeHtml(text.auditSection)}</h4>${auditRowHtml}` +
+        `<button type="button" class="audit-more" id="audit-more">${escapeHtml(text.viewAudit)}</button></div>`;
+    }
     const labelBlocks = labels.length
       ? labels
           .map(
@@ -631,6 +762,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       "</div>" +
       labelBlocks +
       alertSection +
+      auditSection +
       "</div></aside>"
     );
   }
@@ -737,7 +869,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       arrangeButton +
       '<button type="button" class="icon-btn" id="open-settings" aria-label="整合設定">⚙</button>' +
       "</div></div>" +
-      (centers.length ? `<div class="filters"><input id="filter-input" type="search" placeholder="篩選裝置…" aria-label="篩選裝置">${centerSelect}</div>` : "") +
+      (centers.length ? `<div class="filters">${this._groupChipsHtml(center)}<input id="filter-input" type="search" placeholder="篩選裝置…" aria-label="篩選裝置">${centerSelect}</div>` : "") +
       content +
       this._drawerHtml(center, devices) +
       "</div>";
@@ -781,6 +913,34 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
         }
       });
     });
+    // M6: group filter chips + clear (docs/02 §1/§2).
+    root.querySelectorAll(".group-chip").forEach((chipButton) => {
+      chipButton.addEventListener("click", () => {
+        if (chipButton.id === "clear-filters") {
+          this._filter = "";
+          this._groupFilter = "";
+        } else {
+          const value = chipButton.dataset.group || "";
+          this._groupFilter = this._groupFilter === value ? "" : value;
+        }
+        this._drawerSubentryId = null;
+        this._render();
+      });
+    });
+    // M6: the drawer's "view full audit history" jumps to the integrations
+    // page (the audit tab lives in the options flow — no native deep link).
+    const auditMore = root.querySelector("#audit-more");
+    if (auditMore) {
+      auditMore.addEventListener("click", () => {
+        if (
+          typeof window !== "undefined" &&
+          window.location &&
+          window.location.assign
+        ) {
+          window.location.assign(SETTINGS_PATH);
+        }
+      });
+    }
     const container = root.querySelector("#device-grid");
     if (container && this._arrange) this._bindArrangeDnd(container);
     const close = root.querySelector("#drawer-close");

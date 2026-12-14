@@ -34,3 +34,34 @@ test_alert_rule:
       example: "3405773272db4998a86e0e6d3ee7b60d"
       selector:
         text:
+
+export_audit:
+  fields:
+    entry_id:
+      required: true
+      example: "01M9SY9DSSNVYT9JK9NPNKS3AB"
+      selector:
+        text:
+    device_id:
+      required: false
+      example: "subentry-id"
+      selector:
+        text:
+    severity:
+      required: false
+      example: "warning"
+      selector:
+        select:
+          options:
+            - "normal"
+            - "info"
+            - "warning"
+            - "critical"
+            - "offline"
+    days:
+      required: false
+      example: 90
+      selector:
+        integer:
+          min: 1
+          max: 3650

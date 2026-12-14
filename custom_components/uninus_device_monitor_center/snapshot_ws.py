@@ -23,7 +23,7 @@ def async_register_snapshot_websocket(hass: Any) -> None:
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
 
-    from .const import DOMAIN, WS_TYPE_SNAPSHOT
+    from .const import AUDIT_DRAWER_ROWS, DOMAIN, WS_TYPE_SNAPSHOT
     from .snapshot import build_snapshot
 
     @websocket_api.websocket_command(
@@ -74,6 +74,8 @@ def async_register_snapshot_websocket(hass: Any) -> None:
                 return False
 
         centers = []
+        groups_by_center: dict[str, Any] = {}
+        audit_by_device: dict[str, Any] = {}
         for entry_id, runtime in runtimes.items():
             entry = getattr(runtime, "entry", None)
             if entry is None:
@@ -93,6 +95,18 @@ def async_register_snapshot_websocket(hass: Any) -> None:
                     getattr(runtime, "alert_rules", []),
                 )
             )
+            # M6: groups + the drawer's recent-audit subset (bounded rows,
+            # newest first). Absent attributes degrade to empty.
+            groups_by_center[entry_id] = getattr(runtime, "groups", {})
+            ring = getattr(runtime, "audit_ring", None)
+            audit_by_device[entry_id] = (
+                {
+                    subentry_id: ring.recent(subentry_id, AUDIT_DRAWER_ROWS)
+                    for subentry_id in getattr(runtime, "devices", {})
+                }
+                if ring is not None
+                else {}
+            )
         snapshot = build_snapshot(
             centers,
             device_name_provider=device_name_provider,
@@ -101,6 +115,8 @@ def async_register_snapshot_websocket(hass: Any) -> None:
             entity_meta_provider=entity_meta_provider,
             entry_id=msg.get("entry_id"),
             device_ids=msg.get("device_ids"),
+            groups_by_center=groups_by_center,
+            audit_by_device=audit_by_device,
         )
         connection.send_result(msg["id"], snapshot)
 

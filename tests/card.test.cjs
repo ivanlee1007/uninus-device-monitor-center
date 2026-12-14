@@ -558,6 +558,70 @@ test("drawer alert section: all-disabled and no-rules messages (§5.4)", async (
   assert.match(card2.shadowRoot.innerHTML, /此等級目前無綁定告警規則/);
 });
 
+// -- M6: group chips + KPI baseline + drawer audit (docs/02 §1/§2/§6) --------
+
+test("group chips filter the device list and rebase the KPI counts", async () => {
+  const card = newCard({});
+  const d1 = makeDevice(1);
+  d1.group = {id: "g1", name: "A 區"};
+  const d2 = makeDevice(2);
+  d2.group = {id: "g2", name: "B 區"};
+  const hass = makeHass(makeSnapshot([d1, d2]));
+  hass.language = "zh-TW";
+  card.hass = hass;
+  await settle();
+  let html = card.shadowRoot.innerHTML;
+  assert.match(html, /data-group="g1"[^>]*>A 區/);
+  assert.match(html, /data-group="g2"[^>]*>B 區/);
+  // click B 區 → only d2 visible; the KPI baseline recomputes to 1 device
+  const chipB = [...card.shadowRoot.querySelectorAll(".group-chip")]
+    .find((chip) => chip.dataset.group === "g2");
+  assert.ok(chipB, "group chip must render");
+  chipB.click();
+  await settle();
+  html = card.shadowRoot.innerHTML;
+  assert.equal(card.shadowRoot.querySelectorAll(".device-card").length, 1);
+  assert.match(html, /<b>1<\/b> 監控裝置/);
+  assert.match(html, /清除篩選/);
+  // clear resets both dimensions
+  card.shadowRoot.querySelector("#clear-filters").click();
+  await settle();
+  assert.equal(card.shadowRoot.querySelectorAll(".device-card").length, 2);
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /清除篩選/);
+});
+
+test("drawer recent-audit section renders rows, empty state and history link", async () => {
+  const card = newCard({});
+  const device = makeDevice(1);
+  device.audit = {rows: [
+    {ts: "2026-12-14T12:34:00+00:00", entity_id: "sensor.a",
+     old_value: "on", new_value: "off", severity: "warning",
+     action: "notify.persist", source: "tick"},
+  ]};
+  const hass = makeHass(makeSnapshot([device]));
+  hass.language = "zh-TW";
+  card.hass = hass;
+  await settle();
+  card.shadowRoot.querySelector(".device-card").click();
+  await settle();
+  const html = card.shadowRoot.innerHTML;
+  assert.match(html, /最近稽核/);
+  assert.match(html, /sensor\.a on→off/);
+  assert.match(html, /sev-chip[^>]*>警告/);
+  assert.match(html, /notify\.persist/);
+  assert.match(html, /查看完整稽核歷史 →/);
+
+  // a device without rows shows the empty message
+  const card2 = newCard({});
+  const hass2 = makeHass(makeSnapshot([makeDevice(2)]));
+  hass2.language = "zh-TW";
+  card2.hass = hass2;
+  await settle();
+  card2.shadowRoot.querySelector(".device-card").click();
+  await settle();
+  assert.match(card2.shadowRoot.innerHTML, /無最近稽核記錄/);
+});
+
 test("resize observer drives the narrow/wide width profile from card dimensions", () => {
   const card = newCard({});
   card.connectedCallback();
