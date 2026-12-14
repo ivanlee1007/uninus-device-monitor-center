@@ -118,7 +118,8 @@ class SnapshotWsTests(NativeCase):
         self.assertEqual("offline", device["severity"]["level"])
         self.assertEqual(
             {"devices": 1, "labels": 1, "entities": 2, "invalid": 0,
-             "severity": {"normal": 0, "info": 0, "warning": 0, "critical": 0, "offline": 1}},
+             "severity": {"normal": 0, "info": 0, "warning": 0, "critical": 0, "offline": 1},
+             "alerts": 0},
             center["counts"],
         )
         self.assertEqual(center["counts"], result["totals"])

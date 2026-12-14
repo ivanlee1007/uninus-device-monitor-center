@@ -7,7 +7,7 @@ SUBENTRY_TYPE_DEVICE = "device"
 
 # Version contract: manifest.json version == pyproject version == CARD_VERSION
 # == the card JS ``CARD_VERSION`` constant (tests/test_version_contract.py).
-CARD_VERSION = "0.4.0"
+CARD_VERSION = "0.5.0"
 
 DEFAULT_CENTER_NAME = "UNiNUS Device Monitoring Center"
 DEFAULT_DEVICE_TITLE_FALLBACK = "Device"
@@ -115,3 +115,36 @@ CONF_DISPLAY_ORDER = "display_order"
 SERVICE_SET_DISPLAY_ORDER = "set_display_order"
 CONF_SERVICE_ENTRY_ID = "entry_id"
 CONF_SERVICE_SUBENTRY_IDS = "subentry_ids"
+
+# -- M5: alert rules + backend dispatch (docs/01 硬限制 B, docs/03 §3.2) ------
+
+# Entry options key holding the alert rule list (ordered, "contain the key").
+CONF_ALERT_RULES = "alert_rules"
+# Canonical alert rule keys.
+ALERT_RULE_ID_KEY = "id"
+ALERT_RULE_SEVERITY_KEY = "severity"
+ALERT_RULE_SERVICE_KEY = "service"
+ALERT_RULE_TARGET_KEY = "target"
+ALERT_RULE_DATA_KEY = "data"
+ALERT_RULE_COOLDOWN_KEY = "cooldown_seconds"
+ALERT_RULE_ENABLED_KEY = "enabled"
+# Alert trigger levels include offline (a "device went down" notification is
+# the primary monitoring use case); severity rules/labels keep excluding it.
+ALERT_TRIGGER_LEVELS = ("normal", "info", "warning", "critical", "offline")
+# Options-flow form/action keys (alerts tab).
+CONF_ALERT_ACTION = "alert_action"
+CONF_ALERT_SEVERITY = "alert_severity"
+CONF_ALERT_SERVICE = "alert_service"
+CONF_ALERT_ENTITY_ID = "alert_entity_id"
+CONF_ALERT_DEVICE_ID = "alert_device_id"
+CONF_ALERT_AREA_ID = "alert_area_id"
+CONF_ALERT_LABEL_ID = "alert_label_id"
+CONF_ALERT_DATA = "alert_data"
+CONF_ALERT_COOLDOWN = "alert_cooldown"
+CONF_ALERT_ENABLED = "alert_enabled"
+ACTION_ADD_ALERT = "__add_alert__"
+ACTION_ALERT_TOGGLE_PREFIX = "toggle:"
+ACTION_ALERT_TEST_PREFIX = "test:"
+# test_alert_rule service (docs/03 §3.2: 測試呼叫走真實 ServiceRegistry).
+SERVICE_TEST_ALERT_RULE = "test_alert_rule"
+CONF_SERVICE_RULE_ID = "rule_id"

@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.4.0";
+const CARD_VERSION = "0.5.0";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -13,6 +13,7 @@ const NARROW_WIDTH = 560;
 // lives in card config and is persisted by the Lovelace-native Save.
 const SERVICE_DOMAIN = "uninus_device_monitor_center";
 const SERVICE_SET_DISPLAY_ORDER = "set_display_order";
+const SERVICE_TEST_ALERT_RULE = "test_alert_rule";
 
 // M4 toolbar/tile copy (zh-Hant primary; the rest of the card copy stays
 // zh-Hant until the M7 i18n pass).
@@ -27,6 +28,11 @@ const UI_TEXT = {
     devices: "裝置",
     labels: "子標籤",
     handle: "⠿",
+    kpiAlerts: "告警中",
+    alertSection: "綁定告警規則(此等級)",
+    noAlerts: "此等級目前無綁定告警規則",
+    noActiveAlerts: "此等級目前無生效中的告警動作",
+    testAlert: "測試呼叫",
   },
   en: {
     grid: "Card grid",
@@ -38,6 +44,11 @@ const UI_TEXT = {
     devices: "devices",
     labels: "labels",
     handle: "⠿",
+    kpiAlerts: "active alerts",
+    alertSection: "Alert rules (this level)",
+    noAlerts: "No alert rules are bound to this level",
+    noActiveAlerts: "No active alert actions for this level",
+    testAlert: "Test call",
   },
 };
 
@@ -176,6 +187,12 @@ const STYLES = `
 .icon-btn.active { background: var(--primary-color, #03a9f4);
   color: var(--text-primary-color, #fff); border-color: transparent; }
 .count-line { font-size: .8em; color: var(--secondary-text-color, #616161); margin-top: 2px; }
+/* M5: alert surfaces (docs/02 §2 🔔 KPI chip, §5.4 drawer section) */
+.alert-empty { color: var(--secondary-text-color, #616161); font-size: .9em; margin: 4px 0; }
+.alert-test { font: inherit; font-size: .85em; padding: 1px 8px; margin-left: 6px;
+  border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 8px;
+  background: transparent; color: var(--primary-color, #03a9f4); cursor: pointer; }
+.kpi-alert b { color: var(--warning-color, #e68a00); }
 .card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dot { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; }
 .dot-ok { background: var(--success-color, #43a047); }
@@ -371,6 +388,10 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     const chip = (label, value, extra) =>
       `<span class="kpi${extra ? " " + extra : ""}"><b>${escapeHtml(value)}</b> ${escapeHtml(label)}</span>`;
     const invalid = Number(counts.invalid || 0);
+    // M5: 🔔 active-alert count (docs/02 §2 — devices with active alert
+    // actions; the click-to-filter interaction lands with the M6 filters).
+    const alertCount = Number(counts.alerts || 0);
+    const text = UI_TEXT[this._lang()] || UI_TEXT.zh;
     // M3: per-level device counts (docs/02 §2/§6 — KPI counts use the same
     // canonical palette; only non-zero levels are shown, fixed order).
     const severity =
@@ -394,6 +415,9 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       chip("監控 entity", Number(counts.entities || 0)) +
       (invalid > 0 ? chip("隔離記錄", invalid, "kpi-invalid") : "") +
       severityChips +
+      (alertCount > 0
+        ? `<span class="kpi kpi-alert">🔔 <b>${escapeHtml(alertCount)}</b> ${escapeHtml(text.kpiAlerts)}</span>`
+        : "") +
       "</div>"
     );
   }
@@ -532,10 +556,51 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     );
     if (!device) return "";
     const name = device.name || device.device_id || "Device";
-    const drawerSev = severityView(device.severity, this._lang());
+    const lang = this._lang();
+    const drawerSev = severityView(device.severity, lang);
+    const text = UI_TEXT[lang] || UI_TEXT.zh;
     const labels = Array.isArray(device.labels) ? device.labels : [];
-    // M5 seam: bound alert rules render here; M6 seam: recent audit rows
-    // (drawer is the single detail surface for both, docs/02 §6).
+    // M5: alert rules bound to this device's current level (docs/02 §5.4);
+    // M6 seam: recent audit rows join here (drawer is the single detail
+    // surface for both). Results come from the snapshot verbatim — the card
+    // never re-derives which rules match.
+    const alerts = device.alerts && typeof device.alerts === "object" ? device.alerts : null;
+    const alertRules = alerts && Array.isArray(alerts.rules) ? alerts.rules : [];
+    const activeAlerts = alerts ? Number(alerts.active || 0) : 0;
+    let alertSection;
+    if (!alertRules.length) {
+      alertSection =
+        `<div class="drawer-section"><h4>${escapeHtml(text.alertSection)}</h4>` +
+        `<p class="alert-empty">${escapeHtml(text.noAlerts)}</p></div>`;
+    } else if (activeAlerts === 0) {
+      alertSection =
+        `<div class="drawer-section"><h4>${escapeHtml(text.alertSection)}</h4>` +
+        `<p class="alert-empty">${escapeHtml(text.noActiveAlerts)}</p></div>`;
+    } else {
+      const severityNames = SEVERITY_NAMES[lang] || SEVERITY_NAMES.en;
+      const rows = alertRules
+        .map((rule) => {
+          if (!rule || typeof rule !== "object") return "";
+          const icon = rule.enabled ? "🔔" : "🔕";
+          const level = severityNames[rule.severity] || rule.severity || "";
+          const target = rule.target_summary
+            ? ` → ${escapeHtml(rule.target_summary)}`
+            : "";
+          // Test calls go through the integration service (real
+          // ServiceRegistry, cooldown bypassed) — the card never calls
+          // arbitrary services itself.
+          const testBtn = rule.id
+            ? ` <button type="button" class="alert-test" data-rule-id="${escapeHtml(rule.id)}" aria-label="${escapeHtml(text.testAlert)}">${escapeHtml(text.testAlert)}</button>`
+            : "";
+          return (
+            `<div class="kv"><dt>${icon} ${escapeHtml(level)}</dt>` +
+            `<dd>${escapeHtml(rule.service || "")}${target}${testBtn}</dd></div>`
+          );
+        })
+        .join("");
+      alertSection =
+        `<div class="drawer-section"><h4>${escapeHtml(text.alertSection)}</h4>${rows}</div>`;
+    }
     const labelBlocks = labels.length
       ? labels
           .map(
@@ -565,6 +630,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       (device.rep ? this._slotRows(device.rep) : '<p class="card-device">無法讀取</p>') +
       "</div>" +
       labelBlocks +
+      alertSection +
       "</div></aside>"
     );
   }
@@ -693,6 +759,28 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     if (toggleMode) toggleMode.addEventListener("click", () => this._toggleMode());
     const toggleArrange = root.querySelector("#toggle-arrange");
     if (toggleArrange) toggleArrange.addEventListener("click", () => this._toggleArrange());
+    root.querySelectorAll(".alert-test").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const ruleId = button.dataset.ruleId;
+        const center = this._selectedCenter(this._centers());
+        if (
+          !ruleId ||
+          !center ||
+          !this._hass ||
+          typeof this._hass.callService !== "function"
+        ) {
+          return;
+        }
+        try {
+          await this._hass.callService(SERVICE_DOMAIN, SERVICE_TEST_ALERT_RULE, {
+            entry_id: center.entry_id,
+            rule_id: ruleId,
+          });
+        } catch (err) {
+          console.error("uninus-device-monitor-center: test_alert_rule failed", err);
+        }
+      });
+    });
     const container = root.querySelector("#device-grid");
     if (container && this._arrange) this._bindArrangeDnd(container);
     const close = root.querySelector("#drawer-close");

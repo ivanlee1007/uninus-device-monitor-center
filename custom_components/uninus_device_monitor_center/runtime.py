@@ -9,7 +9,9 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from .alert_rules import validate_alert_rules
 from .const import (
+    CONF_ALERT_RULES,
     CONF_DISPLAY_ORDER,
     CONF_SEVERITY_RULES,
     SUBENTRY_TYPE_DEVICE,
@@ -38,6 +40,8 @@ class CenterRuntime:
         self.devices: dict[str, DeviceRecord] = {}
         self.invalid_records: list[dict[str, str]] = []
         self.severity_rules: list[dict[str, Any]] = []
+        self.alert_rules: list[dict[str, Any]] = []
+        self.alert_engine: Any = None  # set by async_setup_entry (M5)
         self.display_order: list[str] = []
         self._listeners: list[StateUpdateCallback] = []
         self.rebuild()
@@ -82,6 +86,16 @@ class CenterRuntime:
                 err.reason,
             )
             self.severity_rules = []
+        try:
+            self.alert_rules = validate_alert_rules(
+                self.entry.options.get(CONF_ALERT_RULES)
+            )
+        except RecordError as err:
+            _LOGGER.warning(
+                "Invalid alert rules in entry options (%s); using no rules",
+                err.reason,
+            )
+            self.alert_rules = []
         # Arrange-mode order (M4): deduplicated clean ids, order preserved;
         # a malformed value degrades to "no explicit order" (stable default).
         raw_order = self.entry.options.get(CONF_DISPLAY_ORDER)

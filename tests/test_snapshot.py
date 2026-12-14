@@ -170,8 +170,8 @@ class BuildSnapshotTests(unittest.TestCase):
         )
         invalid = [{"subentry_id": "bad", "reason": "invalid_mode"}]
         return [
-            ("entry-b", "第二中心", [record], [], [], []),
-            ("entry-a", "第一中心", [make_record(subentry_id="sub-0")], invalid, [], []),
+            ("entry-b", "第二中心", [record], [], [], [], []),
+            ("entry-a", "第一中心", [make_record(subentry_id="sub-0")], invalid, [], [], []),
         ]
 
     def test_full_projection_and_totals(self):
@@ -181,7 +181,8 @@ class BuildSnapshotTests(unittest.TestCase):
         self.assertEqual(["entry-a", "entry-b"], [c["entry_id"] for c in snapshot["centers"]])
         self.assertEqual(
             {"devices": 2, "labels": 1, "entities": 3, "invalid": 1,
-             "severity": {"normal": 2, "info": 0, "warning": 0, "critical": 0, "offline": 0}},
+             "severity": {"normal": 2, "info": 0, "warning": 0, "critical": 0, "offline": 0},
+             "alerts": 0},
             snapshot["totals"],
         )
         first = snapshot["centers"][0]["devices"][0]
@@ -247,7 +248,7 @@ class SeverityProjectionTests(unittest.TestCase):
     def _build(self, record, rules=(), display_order=(), **provider_over):
         providers = {**self.providers, **provider_over}
         return build_snapshot(
-            [("entry-a", "A", [record], [], list(rules), list(display_order))],
+            [("entry-a", "A", [record], [], list(rules), list(display_order), [])],
             now=_AWARE,
             **providers,
         )
@@ -355,7 +356,7 @@ class DisplayOrderTests(unittest.TestCase):
 
     def _ids(self, order):
         snapshot = build_snapshot(
-            [("entry-a", "A", self._records(), [], [], list(order))],
+            [("entry-a", "A", self._records(), [], [], list(order), [])],
             now=_AWARE,
             **self.providers,
         )
@@ -372,7 +373,7 @@ class DisplayOrderTests(unittest.TestCase):
 
     def test_unit_rides_readable_state_slots_as_bounded_text(self):
         snapshot = build_snapshot(
-            [("entry-a", "A", self._records()[:1], [], [], [])],
+            [("entry-a", "A", self._records()[:1], [], [], [], [])],
             now=_AWARE,
             **self.providers,
         )
@@ -382,6 +383,64 @@ class DisplayOrderTests(unittest.TestCase):
             "sensor.a", "state", None, lambda eid: None, lambda eid: True
         )
         self.assertIsNone(missing["unit"])
+
+
+class AlertProjectionTests(unittest.TestCase):
+    """M5: rules bound to each device's current level ride the snapshot."""
+
+    def setUp(self):
+        self.state = SimpleNamespace(state="on", attributes={}, last_changed=_AWARE)
+        self.providers = dict(
+            device_name_provider=lambda did: {
+                "name": "UM", "manufacturer": None, "model": None,
+            },
+            state_provider=lambda eid: self.state,
+            can_read=lambda eid: True,
+            entity_meta_provider=lambda eid: {
+                "name": eid, "domain": eid.split(".")[0], "device_class": None,
+            },
+        )
+
+    def _rules(self):
+        return [
+            {"id": "r1", "severity": "normal", "service": "demo.fire",
+             "target": {"entity_id": ["sensor.a", "sensor.b", "sensor.c"]},
+             "data": {}, "cooldown_seconds": 0, "enabled": True},
+            {"id": "r2", "severity": "normal", "service": "demo.off",
+             "target": {}, "data": {}, "cooldown_seconds": 0, "enabled": False},
+            {"id": "r3", "severity": "offline", "service": "demo.other",
+             "target": {}, "data": {}, "cooldown_seconds": 0, "enabled": True},
+        ]
+
+    def _snapshot(self, rules):
+        record = make_record(subentry_id="sub-a")
+        return build_snapshot(
+            [("entry-a", "A", [record], [], [], [], rules)],
+            now=_AWARE,
+            **self.providers,
+        )
+
+    def test_matched_rules_active_count_and_summary(self):
+        snapshot = self._snapshot(self._rules())
+        device = snapshot["centers"][0]["devices"][0]
+        # device level is normal → r1+r2 match; r3 (offline) does not
+        self.assertEqual(1, device["alerts"]["active"])
+        ids = [rule["id"] for rule in device["alerts"]["rules"]]
+        self.assertEqual(["r1", "r2"], ids)
+        r1 = device["alerts"]["rules"][0]
+        self.assertEqual("demo.fire", r1["service"])
+        self.assertTrue(r1["enabled"])
+        self.assertFalse(device["alerts"]["rules"][1]["enabled"])
+        # bounded summary: ≤2 ids + overflow count
+        self.assertEqual("entity_id:sensor.a,sensor.b+1", r1["target_summary"])
+        self.assertEqual(1, snapshot["centers"][0]["counts"]["alerts"])
+        self.assertEqual(1, snapshot["totals"]["alerts"])
+
+    def test_no_rules_yields_empty_alert_block(self):
+        snapshot = self._snapshot([])
+        device = snapshot["centers"][0]["devices"][0]
+        self.assertEqual({"active": 0, "rules": []}, device["alerts"])
+        self.assertEqual(0, snapshot["totals"]["alerts"])
 
 
 if __name__ == "__main__":

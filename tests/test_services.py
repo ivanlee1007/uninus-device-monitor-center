@@ -14,6 +14,7 @@ from custom_components.uninus_device_monitor_center.const import (
     CONF_DISPLAY_ORDER,
     DOMAIN,
     SERVICE_SET_DISPLAY_ORDER,
+    SERVICE_TEST_ALERT_RULE,
 )
 from custom_components.uninus_device_monitor_center.runtime import CenterRuntime
 from custom_components.uninus_device_monitor_center.services import (
@@ -91,6 +92,72 @@ class SetDisplayOrderServiceTests(NativeCase):
         ids = self.subentry_ids
         ordered = ordered_subentry_ids(self.entry, [ids[1], ids[1], "x"])
         self.assertEqual([ids[1], ids[0], ids[2]], ordered)
+
+
+class TestAlertRuleServiceTests(NativeCase):
+    """test_alert_rule: one real ServiceRegistry call, cooldown bypassed."""
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        async_register_services(self.hass)
+        self.entry = self.make_entry()
+        self.runtime = CenterRuntime(self.hass, self.entry)
+        self.hass.data.setdefault(DOMAIN, {})[self.entry.entry_id] = self.runtime
+        from custom_components.uninus_device_monitor_center.alert_dispatch import (
+            CenterAlertEngine,
+        )
+
+        self.runtime.alert_engine = CenterAlertEngine(self.hass, self.runtime)
+        self.calls: list[dict] = []
+
+        async def handler(call):
+            self.calls.append(dict(call.data))
+
+        self.hass.services.async_register("demo_alert", "fire", handler)
+
+    async def call_rule(self, rule_id: str, entry_id: str | None = None):
+        await self.hass.services.async_call(
+            DOMAIN,
+            SERVICE_TEST_ALERT_RULE,
+            {"entry_id": entry_id or self.entry.entry_id, "rule_id": rule_id},
+            blocking=True,
+        )
+
+    async def test_unknown_entry_raises(self):
+        from homeassistant.exceptions import HomeAssistantError
+
+        with self.assertRaises(HomeAssistantError):
+            await self.call_rule("alert-1", entry_id="no-such-entry")
+
+    async def test_unloaded_center_raises(self):
+        from homeassistant.exceptions import HomeAssistantError
+
+        unloaded = self.make_entry("Unloaded")
+        with self.assertRaises(HomeAssistantError):
+            await self.call_rule("alert-1", entry_id=unloaded.entry_id)
+
+    async def test_unknown_rule_raises(self):
+        from homeassistant.exceptions import HomeAssistantError
+
+        with self.assertRaises(HomeAssistantError):
+            await self.call_rule("nope")
+
+    async def test_valid_rule_fires_bypassing_cooldown(self):
+        self.runtime.alert_rules = [
+            {
+                "id": "alert-1",
+                "severity": "offline",
+                "service": "demo_alert.fire",
+                "target": {},
+                "data": {"message": "down"},
+                "cooldown_seconds": 600,
+                "enabled": True,
+            }
+        ]
+        await self.call_rule("alert-1")
+        await self.call_rule("alert-1")  # bypassed → fires again
+        self.assertEqual(2, len(self.calls))
+        self.assertEqual({"message": "down"}, self.calls[0])
 
 
 if __name__ == "__main__":

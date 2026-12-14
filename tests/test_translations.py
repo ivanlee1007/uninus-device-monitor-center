@@ -25,7 +25,7 @@ STEP_FIELDS = {
     "labels": {"label_action"},
     "label": {"label_entity", "label_mode", "label_attribute", "label_severity"},
 }
-OPTIONS_STEPS = {"init", "rules", "rule", "planned"}
+OPTIONS_STEPS = {"init", "rules", "rule", "alerts", "alert", "planned"}
 EXPECTED_ERRORS = {
     "attribute_required",
     "device_already_monitored",
@@ -45,13 +45,19 @@ EXPECTED_ERRORS = {
     "unexpected_key",
 }
 EXPECTED_OPTIONS_ERRORS = {
+    "invalid_alert_rule",
+    "invalid_alert_rules",
     "invalid_color",
     "invalid_condition",
     "invalid_condition_type",
     "invalid_condition_value",
+    "invalid_cooldown",
+    "invalid_data",
     "invalid_rule",
     "invalid_rules",
     "invalid_severity",
+    "invalid_service",
+    "invalid_target",
     "unexpected_key",
 }
 
@@ -78,14 +84,22 @@ def _reason_scan(path: Path) -> set:
     return reasons
 
 
+# config_flow hosts BOTH surfaces (subentry + options). These two literals are
+# alert-tab form pre-checks (JSON/int parse) whose canonical reasons live in
+# the options error section — the rule models emit the same codes — so they
+# are excluded from the subentry comparison and each section matches exactly.
+_OPTIONS_ONLY_FLOW_LITERALS = {"invalid_data", "invalid_cooldown"}
+
+
 def subentry_reasons() -> set:
     """Reasons emittable by the subentry/config-flow surfaces."""
-    return _reason_scan(PKG / "records.py") | _reason_scan(PKG / "config_flow.py")
+    reasons = _reason_scan(PKG / "records.py") | _reason_scan(PKG / "config_flow.py")
+    return reasons - _OPTIONS_ONLY_FLOW_LITERALS
 
 
 def rules_reasons() -> set:
-    """Reasons emittable by the severity-rule model (options flow errors)."""
-    return _reason_scan(PKG / "severity_rules.py")
+    """Reasons emittable by the rule models (options flow errors)."""
+    return _reason_scan(PKG / "severity_rules.py") | _reason_scan(PKG / "alert_rules.py")
 
 
 class TranslationContractTests(unittest.TestCase):
@@ -175,19 +189,30 @@ class TranslationContractTests(unittest.TestCase):
         self.assertEqual(keys["strings"], keys["zh"])
 
     def test_services_translated_and_mirrored(self):
+        expected_fields = {
+            "set_display_order": {"entry_id", "subentry_ids"},
+            "test_alert_rule": {"entry_id", "rule_id"},
+        }
         for locale_name, locale in (
             ("strings", self.strings),
             ("en", self.en),
             ("zh", self.zh),
         ):
-            service = locale.get("services", {}).get("set_display_order", {})
-            self.assertTrue(service.get("name"), locale_name)
-            self.assertTrue(service.get("description"), locale_name)
-            fields = service.get("fields", {})
-            self.assertEqual({"entry_id", "subentry_ids"}, set(fields), locale_name)
-            for field, copy in fields.items():
-                self.assertTrue(copy.get("name"), f"{locale_name} {field}")
-                self.assertTrue(copy.get("description"), f"{locale_name} {field}")
+            services = locale.get("services", {})
+            self.assertEqual(set(expected_fields), set(services), locale_name)
+            for service_name, fields in expected_fields.items():
+                service = services[service_name]
+                self.assertTrue(service.get("name"), f"{locale_name} {service_name}")
+                self.assertTrue(
+                    service.get("description"), f"{locale_name} {service_name}"
+                )
+                copied = service.get("fields", {})
+                self.assertEqual(fields, set(copied), f"{locale_name} {service_name}")
+                for field, copy in copied.items():
+                    self.assertTrue(copy.get("name"), f"{locale_name} {service_name}.{field}")
+                    self.assertTrue(
+                        copy.get("description"), f"{locale_name} {service_name}.{field}"
+                    )
 
     def test_abort_reason_translated(self):
         for locale in (self.en, self.zh):

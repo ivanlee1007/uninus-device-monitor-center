@@ -32,9 +32,9 @@ EntityMetaProvider = Callable[[str], Mapping[str, Any] | None]
 CanRead = Callable[[str], bool]
 
 # One center = (entry_id, title, device records, quarantined invalid records,
-# ordered global severity rules from the entry options, ordered display-order
-# subentry ids from the entry options). Both option lists are "contain the
-# key" semantics: absent → empty (defaults), docs/03 §2.1.
+# ordered global severity rules, ordered display-order subentry ids, alert
+# rules) — the last three come from the entry options with "contain the key"
+# semantics: absent → empty (defaults), docs/03 §2.1.
 CenterInput = tuple[
     str,
     str,
@@ -42,6 +42,7 @@ CenterInput = tuple[
     Sequence[Mapping[str, str]],
     Sequence[Mapping[str, Any]],
     Sequence[str],
+    Sequence[Mapping[str, Any]],
 ]
 
 UNAVAILABLE_STATES = frozenset({"unavailable"})
@@ -196,8 +197,55 @@ def project_device(
     return device
 
 
+def project_alerts(
+    severity: Mapping[str, Any] | None,
+    alert_rules: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Alert rules bound to a device's current level (docs/02 §5.4).
+
+    ``active`` counts the ENABLED matched rules; the rule list carries every
+    match (enabled flag included) so the drawer can show 🔔/🔕 states. All
+    fields are bounded scalars/short strings — the card never re-derives.
+    """
+    level = severity.get("level") if isinstance(severity, Mapping) else None
+    rules_out: list[dict[str, Any]] = []
+    if level is not None:
+        for rule in alert_rules:
+            if not isinstance(rule, Mapping) or rule.get("severity") != level:
+                continue
+            rules_out.append(
+                {
+                    "id": text_or_none(rule.get("id"), 64),
+                    "severity": text_or_none(rule.get("severity"), 16),
+                    "service": text_or_none(rule.get("service"), 100),
+                    "target_summary": target_summary(rule.get("target")),
+                    "enabled": bool(rule.get("enabled")),
+                }
+            )
+    return {
+        "active": sum(1 for rule in rules_out if rule["enabled"]),
+        "rules": rules_out,
+    }
+
+
+def target_summary(target: Any) -> str:
+    """Compact bounded target description for the drawer (≤2 ids per field)."""
+    if not isinstance(target, Mapping):
+        return ""
+    parts: list[str] = []
+    for field in ("entity_id", "device_id", "area_id", "label_id"):
+        items = target.get(field)
+        if isinstance(items, (list, tuple)) and items:
+            preview = ",".join(str(item) for item in items[:2])
+            extra = len(items) - 2
+            if extra > 0:
+                preview = f"{preview}+{extra}"
+            parts.append(f"{field}:{preview}")
+    return text_or_none(" ".join(parts), SNAPSHOT_TEXT_MAX_CHARS) or ""
+
+
 def count_devices(devices: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    """Count projected devices, labels, unique entities, and severities."""
+    """Count projected devices, labels, unique entities, severities, alerts."""
     device_list = list(devices)
     labels_total = 0
     entity_ids: set[str] = set()
@@ -212,6 +260,11 @@ def count_devices(devices: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         "labels": labels_total,
         "entities": len(entity_ids),
         "severity": count_severities(device_list),
+        "alerts": sum(
+            int((device.get("alerts") or {}).get("active", 0))
+            for device in device_list
+            if isinstance(device, Mapping)
+        ),
     }
 
 
@@ -245,8 +298,9 @@ def build_snapshot(
         "entities": 0,
         "invalid": 0,
         "severity": {level: 0 for level in SEVERITY_LEVELS},
+        "alerts": 0,
     }
-    for cid, title, devices, invalid, rules, display_order in sorted(
+    for cid, title, devices, invalid, rules, display_order, alert_rules in sorted(
         centers, key=lambda item: item[0]
     ):
         if entry_id is not None and cid != entry_id:
@@ -277,9 +331,14 @@ def build_snapshot(
             for record in records
             if allowed_device_ids is None or record.device_id in allowed_device_ids
         ]
+        # M5: alert rules bound to each device's current level ride along
+        # (docs/02 §5.4); the engine dispatches server-side, the card only
+        # displays these results.
+        for device in projected_devices:
+            device["alerts"] = project_alerts(device.get("severity"), alert_rules)
         counts = count_devices(projected_devices)
         counts["invalid"] = len(invalid)
-        for key in ("devices", "labels", "entities"):
+        for key in ("devices", "labels", "entities", "alerts"):
             totals[key] += counts[key]
         totals["invalid"] += counts["invalid"]
         for level, count in counts["severity"].items():

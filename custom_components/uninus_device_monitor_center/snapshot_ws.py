@@ -89,6 +89,8 @@ def async_register_snapshot_websocket(hass: Any) -> None:
                     getattr(runtime, "severity_rules", []),
                     # Arrange-mode order (M4); absent key → stable default.
                     getattr(runtime, "display_order", []),
+                    # Alert rules (M5); absent key → no rules.
+                    getattr(runtime, "alert_rules", []),
                 )
             )
         snapshot = build_snapshot(

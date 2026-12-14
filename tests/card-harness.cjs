@@ -98,6 +98,16 @@ class FakeShadowRoot {
       });
       this.controls.push(control);
     }
+    // M5: alert-rule test buttons inside the drawer (data-rule-id).
+    for (const match of value.matchAll(/<button\b[^>]*class="alert-test"[^>]*>/g)) {
+      const attrs = match[0];
+      const control = new FakeControl({
+        tagName: "BUTTON",
+        className: "alert-test",
+        dataset: { ruleId: decode(attrs.match(/data-rule-id="([^"]*)"/)?.[1]) },
+      });
+      this.controls.push(control);
+    }
     // The shell wrapper carries data-mode / data-width (plus the M4
     // arrange class — captured via the full token list).
     for (const match of value.matchAll(/<div\b[^>]*class="(shell[^"]*)"[^>]*>/g)) {

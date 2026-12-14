@@ -17,12 +17,26 @@ from custom_components.uninus_device_monitor_center.config_flow import (
     _label_schema,
 )
 from custom_components.uninus_device_monitor_center.const import (
+    ACTION_ADD_ALERT,
     ACTION_ADD_RULE,
+    ACTION_ALERT_TEST_PREFIX,
+    ACTION_ALERT_TOGGLE_PREFIX,
     ACTION_DELETE_PREFIX,
     ACTION_DONE,
     ACTION_EDIT_PREFIX,
     ACTION_MOVE_DOWN_PREFIX,
     ACTION_MOVE_UP_PREFIX,
+    CONF_ALERT_ACTION,
+    CONF_ALERT_AREA_ID,
+    CONF_ALERT_COOLDOWN,
+    CONF_ALERT_DATA,
+    CONF_ALERT_DEVICE_ID,
+    CONF_ALERT_ENABLED,
+    CONF_ALERT_ENTITY_ID,
+    CONF_ALERT_LABEL_ID,
+    CONF_ALERT_RULES,
+    CONF_ALERT_SERVICE,
+    CONF_ALERT_SEVERITY,
     CONF_LABEL_SEVERITY,
     CONF_OPTIONS_TAB,
     CONF_RULE_ACTION,
@@ -62,6 +76,20 @@ def rule(cond_type="domain", value="sensor", severity="warning", color="#ef6c00"
     }
 
 
+def stored_alert_rule(**overrides):
+    base = {
+        "id": "alert-1",
+        "severity": "offline",
+        "service": "demo_alert.fire",
+        "target": {},
+        "data": {},
+        "cooldown_seconds": 1800,
+        "enabled": True,
+    }
+    base.update(overrides)
+    return base
+
+
 class CenterOptionsFlowTests(NativeCase):
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
@@ -95,10 +123,10 @@ class CenterOptionsFlowTests(NativeCase):
 
     async def test_planned_tabs_notify_and_return(self):
         flow = self.new_flow()
-        planned = await flow.async_step_init({CONF_OPTIONS_TAB: OPTIONS_TAB_ALERTS})
+        planned = await flow.async_step_init({CONF_OPTIONS_TAB: OPTIONS_TAB_GROUPS})
         self.assertEqual("planned", planned["step_id"])
         labels = [option["label"] for option in options_of(planned, CONF_OPTIONS_TAB)]
-        self.assertTrue(any("M5" in label for label in labels), labels)
+        self.assertTrue(any("M6" in label for label in labels), labels)
         back = await flow.async_step_planned({CONF_OPTIONS_TAB: "__back__"})
         self.assertEqual("init", back["step_id"])
         # Planned tabs never write options.
@@ -235,6 +263,98 @@ class CenterOptionsFlowTests(NativeCase):
             {"data_schema": schema}, CONF_LABEL_SEVERITY
         ).config["options"]]
         self.assertEqual(["", "normal", "info", "warning", "critical"], options)
+
+
+    # -- M5: alert tab (docs/02 §9.3) ------------------------------------------
+
+    async def open_alerts(self, flow) -> dict:
+        return await flow.async_step_alerts(None)
+
+    async def test_alerts_tab_lists_add_and_done_merges(self):
+        entry = self.make_entry("Alerts", options={"audit_retention_days": 30})
+        flow = self.new_flow(entry)
+        alerts = await self.open_alerts(flow)
+        self.assertEqual("alerts", alerts["step_id"])
+        values = [option["value"] for option in options_of(alerts, CONF_ALERT_ACTION)]
+        self.assertEqual([ACTION_ADD_ALERT, ACTION_DONE], values)
+        form = await flow.async_step_alerts({CONF_ALERT_ACTION: ACTION_ADD_ALERT})
+        self.assertEqual("alert", form["step_id"])
+        self.assertEqual(
+            {CONF_ALERT_SEVERITY, CONF_ALERT_SERVICE, CONF_ALERT_ENTITY_ID,
+             CONF_ALERT_DEVICE_ID, CONF_ALERT_AREA_ID, CONF_ALERT_LABEL_ID,
+             CONF_ALERT_DATA, CONF_ALERT_COOLDOWN, CONF_ALERT_ENABLED},
+            fields_of(form["data_schema"]),
+        )
+        saved = await flow.async_step_alert(
+            {
+                CONF_ALERT_SEVERITY: "offline",
+                CONF_ALERT_SERVICE: "demo_alert.fire",
+                CONF_ALERT_DATA: '{"message": "down"}',
+                CONF_ALERT_COOLDOWN: 1800,
+                CONF_ALERT_ENABLED: True,
+            }
+        )
+        self.assertEqual("alerts", saved["step_id"])
+        rows = [option["label"] for option in options_of(saved, CONF_ALERT_ACTION)]
+        self.assertTrue(any("demo_alert.fire" in row and "🔔" in row for row in rows), rows)
+        result = await flow.async_step_alerts({CONF_ALERT_ACTION: ACTION_DONE})
+        self.assertEqual("create_entry", result["type"])
+        self.assertEqual(30, result["data"]["audit_retention_days"])  # merge
+        stored = result["data"][CONF_ALERT_RULES]
+        self.assertEqual(1, len(stored))
+        self.assertEqual("offline", stored[0]["severity"])
+        self.assertEqual({"message": "down"}, stored[0]["data"])
+        self.assertTrue(stored[0]["id"])  # stable id generated
+
+    async def test_alert_invalid_data_json_reports_error(self):
+        flow = self.new_flow()
+        form = await flow.async_step_alert(
+            {
+                CONF_ALERT_SEVERITY: "warning",
+                CONF_ALERT_SERVICE: "demo_alert.fire",
+                CONF_ALERT_DATA: "not json",
+                CONF_ALERT_COOLDOWN: 60,
+                CONF_ALERT_ENABLED: True,
+            }
+        )
+        self.assertEqual("alert", form["step_id"])
+        self.assertEqual({CONF_ALERT_DATA: "invalid_data"}, form["errors"])
+
+    async def test_alert_toggle_and_delete(self):
+        entry = self.make_entry(
+            "Toggle", options={CONF_ALERT_RULES: [stored_alert_rule()]}
+        )
+        flow = self.new_flow(entry)
+        toggled = await flow.async_step_alerts(
+            {CONF_ALERT_ACTION: f"{ACTION_ALERT_TOGGLE_PREFIX}0"}
+        )
+        rows = [option["label"] for option in options_of(toggled, CONF_ALERT_ACTION)]
+        self.assertTrue(any("🔕" in row for row in rows), rows)
+        deleted = await flow.async_step_alerts(
+            {CONF_ALERT_ACTION: f"{ACTION_DELETE_PREFIX}0"}
+        )
+        values = [option["value"] for option in options_of(deleted, CONF_ALERT_ACTION)]
+        self.assertEqual([ACTION_ADD_ALERT, ACTION_DONE], values)
+
+    async def test_alert_test_action_without_engine_is_a_logged_noop(self):
+        entry = self.make_entry(
+            "NoEngine", options={CONF_ALERT_RULES: [stored_alert_rule()]}
+        )
+        flow = self.new_flow(entry)
+        # no CenterRuntime/alert_engine in hass.data → logged, no crash
+        result = await flow.async_step_alerts(
+            {CONF_ALERT_ACTION: f"{ACTION_ALERT_TEST_PREFIX}0"}
+        )
+        self.assertEqual("alerts", result["step_id"])
+
+    async def test_corrupt_alert_rules_fall_back_to_empty(self):
+        entry = self.make_entry(
+            "CorruptAlerts", options={CONF_ALERT_RULES: [{"id": "bad"}]}
+        )
+        flow = self.new_flow(entry)
+        alerts = await self.open_alerts(flow)  # must not raise
+        values = [option["value"] for option in options_of(alerts, CONF_ALERT_ACTION)]
+        self.assertEqual([ACTION_ADD_ALERT, ACTION_DONE], values)
 
 
 if __name__ == "__main__":

@@ -479,6 +479,85 @@ test("state values render with their unit; attribute-mode values never do", asyn
   assert.match(html, /chip-value">88</);
 });
 
+// -- M5: alert surfaces (docs/02 §2 🔔 KPI chip, §5.4 drawer section) --------
+
+test("KPI shows the 🔔 active-alert chip only when counts.alerts > 0", async () => {
+  const card = newCard({});
+  const snapshot = makeSnapshot([makeDevice(1)]);
+  const hass = makeHass(snapshot);
+  hass.language = "zh-TW";
+  card.hass = hass;
+  await settle();
+  // CSS text alone must not count — assert the rendered element
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /class="kpi kpi-alert"/);
+  snapshot.centers[0].counts.alerts = 2;
+  snapshot.totals.alerts = 2;
+  card.hass = hass; // reassign → refetch → the mutated snapshot re-renders
+  await settle();
+  assert.match(card.shadowRoot.innerHTML, /kpi-alert">🔔 <b>2<\/b> 告警中/);
+});
+
+test("drawer alert section lists matched rules and test-calls via the service", async () => {
+  const card = newCard({});
+  const device = makeDevice(1);
+  device.alerts = {
+    active: 1,
+    rules: [
+      {id: "rule-1", severity: "offline", service: "notify.persist",
+       target_summary: "entity_id:sensor.a", enabled: true},
+      {id: "rule-2", severity: "offline", service: "notify.off",
+       target_summary: "", enabled: false},
+    ],
+  };
+  const hass = makeHass(makeSnapshot([device]));
+  hass.language = "zh-TW";
+  card.hass = hass;
+  await settle();
+  card.shadowRoot.querySelector(".device-card").click();
+  await settle();
+  const html = card.shadowRoot.innerHTML;
+  assert.match(html, /綁定告警規則\(此等級\)/);
+  assert.match(html, /🔔 離線<\/dt><dd>notify\.persist → entity_id:sensor\.a/);
+  assert.match(html, /🔕 離線<\/dt><dd>notify\.off/);
+  const button = card.shadowRoot.querySelector(".alert-test");
+  assert.ok(button, "test button must render for rule rows");
+  button.click();
+  await settle();
+  assert.equal(hass.serviceCalls.length, 1);
+  assert.deepEqual(hass.serviceCalls[0], {
+    domain: "uninus_device_monitor_center",
+    service: "test_alert_rule",
+    data: {entry_id: "entry-1", rule_id: "rule-1"},
+  });
+});
+
+test("drawer alert section: all-disabled and no-rules messages (§5.4)", async () => {
+  const card = newCard({});
+  const device = makeDevice(1);
+  device.alerts = {
+    active: 0,
+    rules: [
+      {id: "r", severity: "warning", service: "s", target_summary: "", enabled: false},
+    ],
+  };
+  const hass = makeHass(makeSnapshot([device]));
+  hass.language = "zh-TW";
+  card.hass = hass;
+  await settle();
+  card.shadowRoot.querySelector(".device-card").click();
+  await settle();
+  assert.match(card.shadowRoot.innerHTML, /此等級目前無生效中的告警動作/);
+
+  const card2 = newCard({});
+  const hass2 = makeHass(makeSnapshot([makeDevice(2)])); // no alerts key at all
+  hass2.language = "zh-TW";
+  card2.hass = hass2;
+  await settle();
+  card2.shadowRoot.querySelector(".device-card").click();
+  await settle();
+  assert.match(card2.shadowRoot.innerHTML, /此等級目前無綁定告警規則/);
+});
+
 test("resize observer drives the narrow/wide width profile from card dimensions", () => {
   const card = newCard({});
   card.connectedCallback();

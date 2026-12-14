@@ -147,16 +147,49 @@
         "data": {
           "options_tab": "Back"
         }
+      },
+      "alerts": {
+        "title": "Alert rules",
+        "description": "Evaluated backend-side 24/7 (independent of the card); fires when a device enters or holds its bound level; cooldown binds rule+target identity; automations are trigger-only — bind scripts for parameterized actions.",
+        "data": {
+          "alert_action": "Action"
+        }
+      },
+      "alert": {
+        "title": "Alert rule",
+        "data": {
+          "alert_severity": "Trigger level",
+          "alert_service": "Service",
+          "alert_entity_id": "Target entities",
+          "alert_device_id": "Target devices",
+          "alert_area_id": "Target areas",
+          "alert_label_id": "Target labels",
+          "alert_data": "Data (JSON)",
+          "alert_cooldown": "Cooldown (s)",
+          "alert_enabled": "Enabled"
+        },
+        "data_description": {
+          "alert_service": "Registered services only; re-validated at dispatch.",
+          "alert_data": "A JSON object; no templates; keys must not overlap the target.",
+          "alert_cooldown": "0 = no silence; default 1800 (30 minutes).",
+          "alert_entity_id": "Device/area/label targets expand to entities."
+        }
       }
     },
     "error": {
+      "invalid_alert_rule": "The alert rule is not valid.",
+      "invalid_alert_rules": "The alert rule list is not valid.",
       "invalid_color": "The color must be a hex color like #c62828.",
       "invalid_condition": "The rule condition is not valid.",
       "invalid_condition_type": "The condition type must be domain or device_class.",
       "invalid_condition_value": "The condition value is not valid.",
+      "invalid_cooldown": "The cooldown must be an integer between 0 and 604800.",
+      "invalid_data": "Data must be a bounded JSON object without templates.",
       "invalid_rule": "The rule is not valid.",
       "invalid_rules": "The rule list is not valid.",
+      "invalid_service": "The service name is not valid.",
       "invalid_severity": "The severity level is not valid.",
+      "invalid_target": "The target is not valid.",
       "unexpected_key": "Unexpected data was submitted."
     }
   },
@@ -172,6 +205,20 @@
         "subentry_ids": {
           "name": "Device subentry ids",
           "description": "Ordered list of device subentry ids; the card's arrange mode sends the full global order."
+        }
+      }
+    },
+    "test_alert_rule": {
+      "name": "Test alert call",
+      "description": "Fire one real service call for the given rule (bypassing cooldown) to verify the binding.",
+      "fields": {
+        "entry_id": {
+          "name": "Monitoring center",
+          "description": "The center whose rule is tested."
+        },
+        "rule_id": {
+          "name": "Alert rule id",
+          "description": "The stable id of the rule."
         }
       }
     }

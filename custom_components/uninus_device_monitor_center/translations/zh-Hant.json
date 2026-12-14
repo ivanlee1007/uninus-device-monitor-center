@@ -147,16 +147,49 @@
         "data": {
           "options_tab": "返回"
         }
+      },
+      "alerts": {
+        "title": "告警規則",
+        "description": "後端 24/7 評估(不依賴卡片開啟);裝置等級進入或維持綁定等級時觸發;冷卻/靜音綁定規則+target 身分;automation 僅可觸發,帶參數動作請綁 script。",
+        "data": {
+          "alert_action": "動作"
+        }
+      },
+      "alert": {
+        "title": "告警規則",
+        "data": {
+          "alert_severity": "觸發等級",
+          "alert_service": "Service",
+          "alert_entity_id": "目標 entity",
+          "alert_device_id": "目標裝置",
+          "alert_area_id": "目標區域",
+          "alert_label_id": "目標標籤",
+          "alert_data": "Data(JSON)",
+          "alert_cooldown": "冷卻/靜音(秒)",
+          "alert_enabled": "啟用"
+        },
+        "data_description": {
+          "alert_service": "僅列已註冊 service;dispatch 時再驗證一次。",
+          "alert_data": "JSON 物件;不可含模板;與 target 鍵不可重疊。",
+          "alert_cooldown": "0 = 不靜默;預設 1800(30 分鐘)。",
+          "alert_entity_id": "device/area/label 目標會展開為 entities。"
+        }
       }
     },
     "error": {
+      "invalid_alert_rule": "告警規則資料無效。",
+      "invalid_alert_rules": "告警規則清單無效。",
       "invalid_color": "顏色必須是十六進位格式,例如 #c62828。",
       "invalid_condition": "規則條件無效。",
       "invalid_condition_type": "條件種類必須是 domain 或 device_class。",
       "invalid_condition_value": "條件值無效。",
+      "invalid_cooldown": "冷卻秒數必須是 0–604800 的整數。",
+      "invalid_data": "Data 必須是無模板的有界 JSON 物件。",
       "invalid_rule": "規則資料無效。",
       "invalid_rules": "規則清單無效。",
+      "invalid_service": "Service 名稱無效。",
       "invalid_severity": "嚴重等級無效。",
+      "invalid_target": "Target 無效。",
       "unexpected_key": "提交了未預期的資料。"
     }
   },
@@ -172,6 +205,20 @@
         "subentry_ids": {
           "name": "裝置 subentry id",
           "description": "裝置 subentry id 的有序清單;卡片排列模式會送完整全域順序。"
+        }
+      }
+    },
+    "test_alert_rule": {
+      "name": "測試告警呼叫",
+      "description": "對指定規則執行一次真實 service 呼叫(繞過冷卻),用於驗證規則綁定。",
+      "fields": {
+        "entry_id": {
+          "name": "監控中心",
+          "description": "要測試的 monitoring center。"
+        },
+        "rule_id": {
+          "name": "告警規則 id",
+          "description": "規則的穩定 id。"
         }
       }
     }

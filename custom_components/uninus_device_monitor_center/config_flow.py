@@ -8,6 +8,8 @@ All form fields are selector instances (REST-serializable on HA 2026.12).
 
 from __future__ import annotations
 
+import json
+import logging
 from typing import Any
 from uuid import uuid4
 
@@ -23,14 +25,37 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 
+from .alert_rules import validate_alert_rule, validate_alert_rules
 from .const import (
+    ACTION_ADD_ALERT,
     ACTION_ADD_LABEL,
     ACTION_ADD_RULE,
+    ACTION_ALERT_TEST_PREFIX,
+    ACTION_ALERT_TOGGLE_PREFIX,
     ACTION_DELETE_PREFIX,
     ACTION_DONE,
     ACTION_EDIT_PREFIX,
     ACTION_MOVE_DOWN_PREFIX,
     ACTION_MOVE_UP_PREFIX,
+    ALERT_RULE_COOLDOWN_KEY,
+    ALERT_RULE_DATA_KEY,
+    ALERT_RULE_ENABLED_KEY,
+    ALERT_RULE_ID_KEY,
+    ALERT_RULE_SERVICE_KEY,
+    ALERT_RULE_SEVERITY_KEY,
+    ALERT_RULE_TARGET_KEY,
+    ALERT_TRIGGER_LEVELS,
+    CONF_ALERT_ACTION,
+    CONF_ALERT_AREA_ID,
+    CONF_ALERT_COOLDOWN,
+    CONF_ALERT_DATA,
+    CONF_ALERT_DEVICE_ID,
+    CONF_ALERT_ENABLED,
+    CONF_ALERT_ENTITY_ID,
+    CONF_ALERT_LABEL_ID,
+    CONF_ALERT_RULES,
+    CONF_ALERT_SERVICE,
+    CONF_ALERT_SEVERITY,
     CONF_DEVICE_ID,
     CONF_LABEL_ACTION,
     CONF_LABEL_ATTRIBUTE,
@@ -75,6 +100,8 @@ from .const import (
 from .records import RecordError, clean_text, validate_core_payload, validate_label_payload
 from .severity_rules import validate_severity_rule, validate_severity_rules
 
+_LOGGER = logging.getLogger(__name__)
+
 # Canonical record keys -> label-step form fields.
 _LABEL_FIELD_MAP = {
     LABEL_ENTITY_KEY: CONF_LABEL_ENTITY,
@@ -89,6 +116,17 @@ _RULE_FIELD_MAP = {
     RULE_CONDITION_VALUE_KEY: CONF_RULE_CONDITION_VALUE,
     RULE_SEVERITY_KEY: CONF_RULE_SEVERITY,
     RULE_COLOR_KEY: CONF_RULE_COLOR,
+}
+
+# Canonical alert-rule keys -> alert-step form fields.
+_ALERT_FIELD_MAP = {
+    ALERT_RULE_SEVERITY_KEY: CONF_ALERT_SEVERITY,
+    ALERT_RULE_SERVICE_KEY: CONF_ALERT_SERVICE,
+    ALERT_RULE_DATA_KEY: CONF_ALERT_DATA,
+    ALERT_RULE_COOLDOWN_KEY: CONF_ALERT_COOLDOWN,
+    ALERT_RULE_ENABLED_KEY: CONF_ALERT_ENABLED,
+    ALERT_RULE_ID_KEY: "base",
+    ALERT_RULE_TARGET_KEY: "base",
 }
 
 
@@ -136,7 +174,6 @@ _OPTIONS_TEXT = {
         "audit": "📋 Audit log",
         "planned_back": "← Back to tabs",
         "planned_devices": "Devices & sub-cards are managed on this integration's subentry pages.",
-        "planned_alerts": "Alert rules arrive with M5.",
         "planned_groups": "Group labels arrive with M6.",
         "planned_audit": "Audit log arrives with M6.",
         "add_rule": "＋ Add rule",
@@ -144,6 +181,8 @@ _OPTIONS_TEXT = {
         "delete": "Delete",
         "up": "↑ Move up",
         "down": "↓ Move down",
+        "add_alert": "＋ Add alert rule",
+        "test": "🔔 Test call",
     },
     "zh": {
         "devices": "📱 裝置與子卡",
@@ -153,7 +192,6 @@ _OPTIONS_TEXT = {
         "audit": "📋 稽核記錄",
         "planned_back": "← 返回分頁",
         "planned_devices": "裝置與子卡在本整合頁面的 subentry 管理(新增/編輯監視裝置)。",
-        "planned_alerts": "告警規則將於 M5 實作。",
         "planned_groups": "群組標籤將於 M6 實作。",
         "planned_audit": "稽核記錄將於 M6 實作。",
         "add_rule": "＋ 新增規則",
@@ -161,6 +199,8 @@ _OPTIONS_TEXT = {
         "delete": "刪除",
         "up": "↑ 上移",
         "down": "↓ 下移",
+        "add_alert": "＋ 新增告警規則",
+        "test": "🔔 測試呼叫",
     },
 }
 
@@ -170,6 +210,7 @@ _SEVERITY_LABELS = {
         "info": "info",
         "warning": "warning",
         "critical": "critical",
+        "offline": "offline",
         "inherit": "Follow type rules",
     },
     "zh": {
@@ -177,6 +218,7 @@ _SEVERITY_LABELS = {
         "info": "資訊",
         "warning": "警告",
         "critical": "嚴重",
+        "offline": "離線",
         "inherit": "沿用型別規則",
     },
 }
@@ -202,6 +244,14 @@ def _condition_type_options(language: str) -> list[dict[str, str]]:
     return [
         {"value": cond_type, "label": labels[cond_type]}
         for cond_type in SEVERITY_CONDITION_TYPES
+    ]
+
+
+def _alert_severity_options(language: str) -> list[dict[str, str]]:
+    """Alert trigger levels include offline (device-down notifications)."""
+    labels = _SEVERITY_LABELS[language]
+    return [
+        {"value": level, "label": labels[level]} for level in ALERT_TRIGGER_LEVELS
     ]
 
 
@@ -545,6 +595,7 @@ class CenterOptionsFlow(OptionsFlow):
 
     def __init__(self) -> None:
         self._rules: list[dict[str, Any]] | None = None
+        self._alerts: list[dict[str, Any]] | None = None
         self._edit_index: int | None = None
         self._planned_tab: str = OPTIONS_TAB_DEVICES
 
@@ -573,9 +624,10 @@ class CenterOptionsFlow(OptionsFlow):
             tab = user_input.get(CONF_OPTIONS_TAB)
             if tab == OPTIONS_TAB_SEVERITY:
                 return await self.async_step_rules()
+            if tab == OPTIONS_TAB_ALERTS:
+                return await self.async_step_alerts()
             if tab in (
                 OPTIONS_TAB_DEVICES,
-                OPTIONS_TAB_ALERTS,
                 OPTIONS_TAB_GROUPS,
                 OPTIONS_TAB_AUDIT,
             ):
@@ -605,7 +657,6 @@ class CenterOptionsFlow(OptionsFlow):
             return await self.async_step_init()
         note = {
             OPTIONS_TAB_DEVICES: "planned_devices",
-            OPTIONS_TAB_ALERTS: "planned_alerts",
             OPTIONS_TAB_GROUPS: "planned_groups",
             OPTIONS_TAB_AUDIT: "planned_audit",
         }.get(self._planned_tab, "planned_devices")
@@ -768,5 +819,284 @@ class CenterOptionsFlow(OptionsFlow):
         options = {
             **self.config_entry.options,
             CONF_SEVERITY_RULES: self._current_rules(),
+        }
+        return self.async_create_entry(title="", data=options)
+
+    # -- alert rules tab (M5, docs/02 §9.3) -----------------------------------
+
+    def _current_alerts(self) -> list[dict[str, Any]]:
+        """Alert rules currently held by this flow (loaded once from options)."""
+        if self._alerts is None:
+            try:
+                self._alerts = validate_alert_rules(
+                    self.config_entry.options.get(CONF_ALERT_RULES)
+                )
+            except RecordError:
+                # Corrupt stored rules must not brick the options UI; the
+                # runtime already fell back to no rules for the engine.
+                self._alerts = []
+        return self._alerts
+
+    def _service_options(self, stored: str | None = None) -> list[dict[str, str]]:
+        """Registered services are the picker allowlist (docs/01 硬限制 B)."""
+        services = self.hass.services.async_services()
+        names = sorted(
+            f"{domain}.{name}" for domain, items in services.items() for name in items
+        )
+        options = [{"value": name, "label": name} for name in names]
+        if stored and stored not in names:
+            # Editing a rule whose service vanished (integration removed):
+            # keep the stored value visible so the form can round-trip. The
+            # dispatch re-validates registration and skips unregistered calls.
+            options.insert(0, {"value": stored, "label": f"{stored}(未註冊)"})
+        return options
+
+    @staticmethod
+    def _alert_row(index: int, rule: dict[str, Any]) -> str:
+        target = rule.get(ALERT_RULE_TARGET_KEY)
+        target = target if isinstance(target, dict) else {}
+        summary = (
+            ", ".join(
+                f"{field}:{len(items)}" for field, items in target.items() if items
+            )
+            or "—"
+        )
+        icon = "🔔" if rule.get(ALERT_RULE_ENABLED_KEY) else "🔕"
+        return (
+            f"#{index + 1} {icon} {rule.get(ALERT_RULE_SEVERITY_KEY, '?')}"
+            f" {rule.get(ALERT_RULE_SERVICE_KEY, '?')} → {summary}"
+        )
+
+    async def async_step_alerts(self, user_input: dict[str, Any] | None = None):
+        """Alert rule list with dropdown navigation (level-bound triggers)."""
+        rules = self._current_alerts()
+        if user_input is not None:
+            action = user_input.get(CONF_ALERT_ACTION) or ""
+            if action == ACTION_ADD_ALERT:
+                self._edit_index = None
+                return await self.async_step_alert()
+            if action.startswith(ACTION_EDIT_PREFIX):
+                index = parse_action_index(action, ACTION_EDIT_PREFIX)
+                if index is not None and 0 <= index < len(rules):
+                    self._edit_index = index
+                    return await self.async_step_alert()
+                return await self.async_step_alerts()
+            if action.startswith(ACTION_DELETE_PREFIX):
+                index = parse_action_index(action, ACTION_DELETE_PREFIX)
+                if index is not None and 0 <= index < len(rules):
+                    rules.pop(index)
+                return await self.async_step_alerts()
+            if action.startswith(ACTION_ALERT_TOGGLE_PREFIX):
+                index = parse_action_index(action, ACTION_ALERT_TOGGLE_PREFIX)
+                if index is not None and 0 <= index < len(rules):
+                    rule = dict(rules[index])
+                    rule[ALERT_RULE_ENABLED_KEY] = not rule.get(
+                        ALERT_RULE_ENABLED_KEY, True
+                    )
+                    rules[index] = rule
+                return await self.async_step_alerts()
+            if action.startswith(ACTION_ALERT_TEST_PREFIX):
+                index = parse_action_index(action, ACTION_ALERT_TEST_PREFIX)
+                if index is not None and 0 <= index < len(rules):
+                    await self._test_alert(rules[index])
+                return await self.async_step_alerts()
+            if action == ACTION_DONE:
+                return self._finish_alerts()
+            return await self.async_step_alerts()
+        options: list[dict[str, str]] = [
+            {"value": ACTION_ADD_ALERT, "label": self._text["add_alert"]}
+        ]
+        for index, rule in enumerate(rules):
+            row = self._alert_row(index, rule)
+            options.append(
+                {"value": f"{ACTION_EDIT_PREFIX}{index}", "label": f"✎ {row}"}
+            )
+            options.append(
+                {
+                    "value": f"{ACTION_DELETE_PREFIX}{index}",
+                    "label": f"🗑 {self._text['delete']}｜{row}",
+                }
+            )
+            toggle_icon = "🔕" if rule.get(ALERT_RULE_ENABLED_KEY) else "🔔"
+            options.append(
+                {
+                    "value": f"{ACTION_ALERT_TOGGLE_PREFIX}{index}",
+                    "label": f"{toggle_icon} 切換啟用｜{row}",
+                }
+            )
+            options.append(
+                {
+                    "value": f"{ACTION_ALERT_TEST_PREFIX}{index}",
+                    "label": f"{self._text['test']}｜{row}",
+                }
+            )
+        options.append({"value": ACTION_DONE, "label": self._text["done"]})
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_ALERT_ACTION): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=options)
+                ),
+            }
+        )
+        return self.async_show_form(step_id="alerts", data_schema=schema)
+
+    async def async_step_alert(self, user_input: dict[str, Any] | None = None):
+        """Add or edit one alert rule; values flow through the shared model."""
+        errors: dict[str, str] = {}
+        rules = self._current_alerts()
+        defaults: dict[str, Any] = {}
+        if self._edit_index is not None and self._edit_index < len(rules):
+            defaults = rules[self._edit_index]
+        if user_input is not None:
+            target: dict[str, list[str]] = {}
+            for field, key in (
+                (CONF_ALERT_ENTITY_ID, "entity_id"),
+                (CONF_ALERT_DEVICE_ID, "device_id"),
+                (CONF_ALERT_AREA_ID, "area_id"),
+                (CONF_ALERT_LABEL_ID, "label_id"),
+            ):
+                value = user_input.get(field)
+                if isinstance(value, str):
+                    value = [value]
+                if isinstance(value, (list, tuple)):
+                    items = [str(item).strip() for item in value if str(item).strip()]
+                    if items:
+                        target[key] = items
+            data: Any = {}
+            data_raw = user_input.get(CONF_ALERT_DATA)
+            if isinstance(data_raw, str) and data_raw.strip():
+                try:
+                    parsed = json.loads(data_raw)
+                except ValueError:
+                    parsed = None
+                if isinstance(parsed, dict):
+                    data = parsed
+                else:
+                    errors[CONF_ALERT_DATA] = "invalid_data"
+            cooldown: Any = None
+            if not errors:
+                try:
+                    cooldown = int(user_input.get(CONF_ALERT_COOLDOWN))
+                except (TypeError, ValueError):
+                    errors[CONF_ALERT_COOLDOWN] = "invalid_cooldown"
+            if not errors:
+                raw = {
+                    ALERT_RULE_ID_KEY: defaults.get(ALERT_RULE_ID_KEY) or uuid4().hex,
+                    ALERT_RULE_SEVERITY_KEY: user_input.get(CONF_ALERT_SEVERITY),
+                    ALERT_RULE_SERVICE_KEY: user_input.get(CONF_ALERT_SERVICE),
+                    ALERT_RULE_TARGET_KEY: target,
+                    ALERT_RULE_DATA_KEY: data,
+                    ALERT_RULE_COOLDOWN_KEY: cooldown,
+                    ALERT_RULE_ENABLED_KEY: bool(user_input.get(CONF_ALERT_ENABLED)),
+                }
+                try:
+                    rule = validate_alert_rule(raw)
+                except RecordError as err:
+                    errors[_ALERT_FIELD_MAP.get(err.field, "base")] = err.reason
+                else:
+                    if (
+                        self._edit_index is not None
+                        and self._edit_index < len(rules)
+                    ):
+                        rules[self._edit_index] = rule
+                    else:
+                        rules.append(rule)
+                    return await self.async_step_alerts()
+        language = _language(self.hass)
+        stored_target = defaults.get(ALERT_RULE_TARGET_KEY)
+        stored_target = stored_target if isinstance(stored_target, dict) else {}
+        stored_data = defaults.get(ALERT_RULE_DATA_KEY)
+        data_text = (
+            json.dumps(stored_data, ensure_ascii=False)
+            if isinstance(stored_data, dict) and stored_data
+            else ""
+        )
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_ALERT_SEVERITY,
+                    default=defaults.get(ALERT_RULE_SEVERITY_KEY) or "warning",
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=_alert_severity_options(language)
+                    )
+                ),
+                vol.Required(
+                    CONF_ALERT_SERVICE,
+                    default=defaults.get(ALERT_RULE_SERVICE_KEY) or "",
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=self._service_options(
+                            defaults.get(ALERT_RULE_SERVICE_KEY)
+                        )
+                    )
+                ),
+                vol.Optional(
+                    CONF_ALERT_ENTITY_ID,
+                    default=list(stored_target.get("entity_id") or []),
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(multiple=True)
+                ),
+                vol.Optional(
+                    CONF_ALERT_DEVICE_ID,
+                    default=list(stored_target.get("device_id") or []),
+                ): selector.DeviceSelector(
+                    selector.DeviceSelectorConfig(multiple=True)
+                ),
+                vol.Optional(
+                    CONF_ALERT_AREA_ID,
+                    default=list(stored_target.get("area_id") or []),
+                ): selector.AreaSelector(
+                    selector.AreaSelectorConfig(multiple=True)
+                ),
+                vol.Optional(
+                    CONF_ALERT_LABEL_ID,
+                    default=list(stored_target.get("label_id") or []),
+                ): selector.LabelSelector(
+                    selector.LabelSelectorConfig(multiple=True)
+                ),
+                vol.Optional(
+                    CONF_ALERT_DATA,
+                    description={"suggested_value": data_text},
+                ): selector.TextSelector(selector.TextSelectorConfig()),
+                vol.Required(
+                    CONF_ALERT_COOLDOWN,
+                    default=defaults.get(ALERT_RULE_COOLDOWN_KEY, 1800),
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        mode="box", min=0, max=604800, step=1,
+                        unit_of_measurement="s",
+                    )
+                ),
+                vol.Required(
+                    CONF_ALERT_ENABLED,
+                    default=bool(defaults.get(ALERT_RULE_ENABLED_KEY, True)),
+                ): selector.BooleanSelector(
+                    selector.BooleanSelectorConfig()
+                ),
+            }
+        )
+        return self.async_show_form(step_id="alert", data_schema=schema, errors=errors)
+
+    async def _test_alert(self, rule: dict[str, Any]) -> None:
+        """One real ServiceRegistry call, bypassing cooldown (docs/03 §3.2)."""
+        runtime = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        engine = getattr(runtime, "alert_engine", None) if runtime is not None else None
+        rule_id = rule.get(ALERT_RULE_ID_KEY)
+        if engine is None:
+            _LOGGER.error(
+                "test alert: monitoring center %s is not loaded",
+                self.config_entry.entry_id,
+            )
+            return
+        try:
+            await engine.test_rule(str(rule_id))
+        except Exception as err:  # noqa: BLE001 - surfaced via logs + effect
+            _LOGGER.error("test alert rule %s failed: %s", rule_id, err)
+
+    def _finish_alerts(self):
+        options = {
+            **self.config_entry.options,
+            CONF_ALERT_RULES: self._current_alerts(),
         }
         return self.async_create_entry(title="", data=options)

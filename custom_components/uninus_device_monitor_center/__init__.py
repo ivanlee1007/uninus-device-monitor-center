@@ -51,6 +51,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     runtime = CenterRuntime(hass, entry)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = runtime
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
+    # M5: backend alert engine — dual-track listener (state events + 5s tick),
+    # 24/7 independent of the card; entry unload detaches via async_on_unload.
+    from .alert_dispatch import CenterAlertEngine
+
+    runtime.alert_engine = CenterAlertEngine(hass, runtime)
+    runtime.alert_engine.start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await _ensure_lovelace_card_resource(hass)
     return True

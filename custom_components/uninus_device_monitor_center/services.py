@@ -15,14 +15,17 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
     CONF_DISPLAY_ORDER,
     CONF_SERVICE_ENTRY_ID,
+    CONF_SERVICE_RULE_ID,
     CONF_SERVICE_SUBENTRY_IDS,
     DOMAIN,
     SERVICE_SET_DISPLAY_ORDER,
+    SERVICE_TEST_ALERT_RULE,
     SUBENTRY_TYPE_DEVICE,
 )
 
@@ -32,6 +35,13 @@ SERVICE_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_SERVICE_ENTRY_ID): cv.string,
         vol.Required(CONF_SERVICE_SUBENTRY_IDS): vol.All(cv.ensure_list, [cv.string]),
+    }
+)
+
+TEST_ALERT_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_SERVICE_ENTRY_ID): cv.string,
+        vol.Required(CONF_SERVICE_RULE_ID): cv.string,
     }
 )
 
@@ -72,23 +82,44 @@ def ordered_subentry_ids(entry: ConfigEntry, requested: list[str]) -> list[str]:
 
 @callback
 def async_register_services(hass: HomeAssistant) -> None:
-    """Register the domain-level services (idempotent)."""
-    if hass.services.has_service(DOMAIN, SERVICE_SET_DISPLAY_ORDER):
-        return
+    """Register the domain-level services (each idempotent)."""
+    if not hass.services.has_service(DOMAIN, SERVICE_SET_DISPLAY_ORDER):
 
-    async def handle_set_display_order(call: ServiceCall) -> None:
-        entry_id = call.data[CONF_SERVICE_ENTRY_ID]
-        entry = hass.config_entries.async_get_entry(entry_id)
-        if entry is None or entry.domain != DOMAIN:
-            _LOGGER.error("set_display_order: unknown monitoring center %s", entry_id)
-            return
-        ordered = ordered_subentry_ids(entry, list(call.data[CONF_SERVICE_SUBENTRY_IDS]))
-        options: dict[str, Any] = {**entry.options, CONF_DISPLAY_ORDER: ordered}
-        hass.config_entries.async_update_entry(entry, options=options)
+        async def handle_set_display_order(call: ServiceCall) -> None:
+            entry_id = call.data[CONF_SERVICE_ENTRY_ID]
+            entry = hass.config_entries.async_get_entry(entry_id)
+            if entry is None or entry.domain != DOMAIN:
+                _LOGGER.error("set_display_order: unknown monitoring center %s", entry_id)
+                return
+            ordered = ordered_subentry_ids(entry, list(call.data[CONF_SERVICE_SUBENTRY_IDS]))
+            options: dict[str, Any] = {**entry.options, CONF_DISPLAY_ORDER: ordered}
+            hass.config_entries.async_update_entry(entry, options=options)
 
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_SET_DISPLAY_ORDER,
-        handle_set_display_order,
-        schema=SERVICE_SCHEMA,
-    )
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_SET_DISPLAY_ORDER,
+            handle_set_display_order,
+            schema=SERVICE_SCHEMA,
+        )
+
+    if not hass.services.has_service(DOMAIN, SERVICE_TEST_ALERT_RULE):
+
+        async def handle_test_alert_rule(call: ServiceCall) -> None:
+            """Fire one rule once through the real ServiceRegistry (docs/03 §3.2)."""
+            entry_id = call.data[CONF_SERVICE_ENTRY_ID]
+            rule_id = call.data[CONF_SERVICE_RULE_ID]
+            entry = hass.config_entries.async_get_entry(entry_id)
+            if entry is None or entry.domain != DOMAIN:
+                raise HomeAssistantError(f"unknown monitoring center {entry_id}")
+            runtime = hass.data.get(DOMAIN, {}).get(entry_id)
+            engine = getattr(runtime, "alert_engine", None) if runtime is not None else None
+            if engine is None:
+                raise HomeAssistantError(f"monitoring center {entry_id} is not loaded")
+            await engine.test_rule(rule_id)
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_TEST_ALERT_RULE,
+            handle_test_alert_rule,
+            schema=TEST_ALERT_SCHEMA,
+        )
