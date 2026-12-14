@@ -40,10 +40,18 @@ class NativeCase(unittest.IsolatedAsyncioTestCase):
         self.hass = HomeAssistant(self._tmp.name)
         self.hass.config_entries = ConfigEntries(self.hass, {})
         await self.hass.config_entries.async_initialize()
+        # Registry bootstrap differs across Core versions: 2026.12 requires an
+        # explicit device-registry setup before async_get, while 2025.12's
+        # module-level async_load asserts the registry is not loaded yet.
+        # The order that works on both: setup (when the symbol exists) ->
+        # module-level async_load -> async_get handles (singleton-cached).
+        dr_setup = getattr(dr, "async_setup", None)
+        if callable(dr_setup):
+            dr_setup(self.hass)
+        await dr.async_load(self.hass)
+        await er.async_load(self.hass)
         self.dev_reg = dr.async_get(self.hass)
-        await self.dev_reg.async_load()
         self.ent_reg = er.async_get(self.hass)
-        await self.ent_reg.async_load()
 
     async def asyncTearDown(self) -> None:
         await self.hass.async_stop(force=True)

@@ -15,6 +15,7 @@ class SchemaSerializationTests(unittest.TestCase):
     def test_core_and_label_schemas_serialize(self):
         try:
             import probatio
+            from homeassistant.helpers import config_validation as cv
         except ImportError:
             self.skipTest("probatio ships with HA >= 2026.12")
         from custom_components.uninus_device_monitor_center.config_flow import (
@@ -22,10 +23,16 @@ class SchemaSerializationTests(unittest.TestCase):
             _label_schema,
         )
 
-        to_field_list = probatio.to_field_list
-        fields = to_field_list(_core_schema({}, "en"))
+        # Mirror the core REST view (data_entry_flow): selectors serialize
+        # through config_validation.custom_serializer.
+        custom = getattr(cv, "custom_serializer", None)
+        fields = probatio.to_field_list(
+            _core_schema({}, "en"), custom_serializer=custom
+        )
         self.assertTrue(fields)
-        fields = to_field_list(_label_schema({}, "zh"))
+        fields = probatio.to_field_list(
+            _label_schema({}, "zh"), custom_serializer=custom
+        )
         self.assertTrue(fields)
 
 
