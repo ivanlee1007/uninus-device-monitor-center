@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.9";
+const CARD_VERSION = "0.8.10";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -472,10 +472,11 @@ function formatUpdated(iso) {
 
 const STYLES = `
 :host { display: block; }
-.shell { color: var(--primary-text-color, #1c1c1e); }
-.head { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+.shell { color: var(--primary-text-color, #1c1c1e); font-size: 14px; }
+.head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .head-text { flex: 1 1 auto; min-width: 0; }
-.title { font-size: 1.25em; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.title { font-size: 17px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.head .sub { font-size: 12px; color: var(--secondary-text-color, #697077); }
 .kpi-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .kpi { display: inline-flex; align-items: baseline; gap: 5px; padding: 3px 12px;
   border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 16px;
@@ -483,13 +484,13 @@ const STYLES = `
   background: var(--card-background-color, #fff); }
 .kpi b { font-size: 1.15em; color: var(--primary-text-color, #1c1c1e); }
 .kpi-invalid b { color: var(--warning-color, #e68a00); }
-.icon-btn { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%;
+.icon-btn { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 50%;
   border: 1px solid var(--divider-color, rgba(0,0,0,.12)); cursor: pointer;
-  background: transparent; color: var(--secondary-text-color, #555); font-size: 1em; }
+  background: var(--secondary-background-color, #f1f3f6); color: var(--secondary-text-color, #555); font-size: 15px; }
 .icon-btn:hover { background: var(--secondary-background-color, rgba(0,0,0,.05)); }
 /* Proposal E toolbar: labeled toggle pills (display mode / arrange) beside the gear. */
-.tgl { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: .82em;
-  padding: 6px 11px; cursor: pointer; white-space: nowrap;
+.tgl { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12px;
+  padding: 5px 10px; cursor: pointer; white-space: nowrap;
   border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 8px;
   background: var(--secondary-background-color, rgba(0,0,0,.03));
   color: var(--primary-text-color, #1c1c1e); }
@@ -497,13 +498,13 @@ const STYLES = `
 .tgl.active { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff);
   border-color: transparent; }
 .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
-.filters input { flex: 0 1 200px; min-width: 0; padding: 6px 10px;
+.filters input { flex: 0 0 170px; width: 170px; min-width: 0; padding: 6px 10px;
   border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 8px;
-  background: var(--card-background-color, #fff); color: var(--primary-text-color, #1c1c1e); }
+  background: var(--secondary-background-color, #f7f9fb); color: var(--primary-text-color, #1c1c1e); font-size: 12px; }
 .filters select { flex: 0 1 auto; min-width: 0; padding: 6px 10px;
   border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 8px;
   background: var(--card-background-color, #fff); color: var(--primary-text-color, #1c1c1e); }
-.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); }
 .shell[data-width="narrow"] .grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 .device-card { display: flex; flex-direction: column; gap: 6px; text-align: left;
   padding: 12px 14px; border: 1px solid var(--divider-color, rgba(0,0,0,.12));
@@ -511,13 +512,13 @@ const STYLES = `
   background: var(--card-background-color, #fff);
   color: var(--primary-text-color, #1c1c1e); font: inherit;
   box-shadow: 0 1px 2px rgba(0,0,0,.06); transition: transform .1s, box-shadow .1s; }
-.device-card:hover { border-color: var(--primary-color, #03a9f4);
-  transform: translateY(-2px); box-shadow: 0 3px 10px rgba(0,0,0,.14); }
+/* Proposal A: the device card is flat — no hover lift; severity is carried by
+   the top edge, level chip and rep-value colour (matches the original). */
 /* M3: the sub-card top edge carries the severity level color (docs/02 §6);
    the old availability border-left is superseded by the offline level. */
-.sev-chip { display: inline-flex; align-items: center; padding: 0 8px;
-  border-radius: 999px; border: 1px solid var(--divider-color, rgba(0,0,0,.12));
-  font-size: .72em; white-space: nowrap; color: var(--secondary-text-color, #555); }
+.sev-chip { display: inline-flex; align-items: center; padding: 2px 9px;
+  border-radius: 10px; border: 1px solid var(--divider-color, rgba(0,0,0,.12));
+  font-size: 11px; font-weight: 600; white-space: nowrap; color: var(--secondary-text-color, #555); }
 .kpi-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
 .chip .dot, .kv .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
 /* M4: heat-tile wall (docs/02 §4) — theme variables only, no fixed dark. */
@@ -548,7 +549,7 @@ const STYLES = `
 .drag-handle { display: none; color: var(--secondary-text-color, #616161); }
 .arrange .drag-handle { display: inline; }
 .dragging { opacity: .45; }
-.head-tools { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; }
+.head-tools { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; margin-left: auto; }
 .icon-btn.active { background: var(--primary-color, #03a9f4);
   color: var(--text-primary-color, #fff); border-color: transparent; }
 .count-line { font-size: .8em; color: var(--secondary-text-color, #616161); margin-top: 2px; }
@@ -559,9 +560,9 @@ const STYLES = `
   background: transparent; color: var(--primary-color, #03a9f4); cursor: pointer; }
 .kpi-alert b { color: var(--warning-color, #e68a00); }
 /* M6: group filter chips + drawer audit section (docs/02 §1/§6) */
-.group-chip { font: inherit; font-size: .85em; padding: 2px 10px;
-  border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 999px;
-  background: transparent; color: var(--primary-text-color, inherit); cursor: pointer; }
+.group-chip { font: inherit; font-size: 12px; padding: 4px 12px;
+  border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 16px;
+  background: var(--secondary-background-color, #f1f3f6); color: var(--primary-text-color, #1c1c1e); cursor: pointer; }
 .group-chip.active { background: var(--primary-color, #03a9f4);
   color: var(--text-primary-color, #fff); border-color: transparent; }
 .group-chip.clear { color: var(--error-color, #db4437); }
@@ -580,32 +581,32 @@ const STYLES = `
 /* Proposal E dev-card: head (name + group·entity capsule) + big rep value/unit
    + rep-entity line + label list rows (dot/name/value/mode tag) + footer. */
 .dev-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.dev-icon { font-size: 1.35em; line-height: 1; flex: 0 0 auto; }
+.dev-icon { font-size: 20px; line-height: 1; flex: 0 0 auto; }
 .dev-headtext { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
-.dev-name { font-weight: 600; font-size: .98em; line-height: 1.2; overflow-wrap: anywhere; }
-.dev-group { font-size: .74em; color: var(--secondary-text-color, #616161); min-width: 0;
+.dev-name { font-weight: 600; font-size: 14px; line-height: 1.2; overflow-wrap: anywhere; }
+.dev-group { font-size: 11px; color: var(--secondary-text-color, #616161); min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-tag { font-family: var(--code-font-family, monospace); font-size: .95em; }
 .dev-head .sev-chip { margin-left: auto; flex: 0 0 auto; }
-.dev-rep { display: flex; align-items: baseline; gap: 4px; margin: 6px 0 2px; min-width: 0; }
-.rep-value { font-size: 1.7em; font-weight: 700; line-height: 1; overflow-wrap: anywhere; min-width: 0; }
+.dev-rep { display: flex; align-items: baseline; gap: 8px; margin: 6px 0 2px; min-width: 0; }
+.rep-value { font-size: 26px; font-weight: 700; line-height: 1; overflow-wrap: anywhere; min-width: 0; }
 .rep-value.unavailable { color: var(--error-color, #db4437); font-size: 1em; }
 .rep-value.missing, .rep-value.unknown { color: var(--secondary-text-color, #616161); font-size: 1em; }
-.rep-unit { font-size: .82em; font-weight: 500; color: var(--secondary-text-color, #616161); }
-.rep-entity { font-size: .74em; color: var(--secondary-text-color, #616161); overflow-wrap: anywhere; }
+.rep-unit { font-size: 13px; font-weight: 500; color: var(--secondary-text-color, #616161); }
+.rep-entity { font-size: 11px; color: var(--secondary-text-color, #616161); overflow-wrap: anywhere; }
 .dev-labels { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; min-width: 0;
   border-top: 1px dashed var(--divider-color, rgba(0,0,0,.12)); padding-top: 8px; }
-.dev-label { display: flex; align-items: center; gap: 7px; font-size: .8em; min-width: 0; }
+.dev-label { display: flex; align-items: center; gap: 7px; font-size: 12px; min-width: 0; }
 .l-name { color: var(--primary-text-color, #1c1c1e); white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; max-width: 46%; min-width: 0; }
 .l-val { margin-left: auto; font-weight: 600; white-space: nowrap; color: var(--primary-text-color, #1c1c1e);
   min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .l-val.unavailable { color: var(--error-color, #db4437); }
 .l-val.missing, .l-val.unknown { color: var(--secondary-text-color, #616161); font-weight: 400; }
-.l-mode { font-size: .9em; color: var(--secondary-text-color, #616161); flex: 0 0 auto;
+.l-mode { font-size: 10px; color: var(--secondary-text-color, #616161); flex: 0 0 auto;
   border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 6px;
   padding: 0 5px; white-space: nowrap; }
-.dev-foot { display: flex; gap: 10px; align-items: center; margin-top: 8px; font-size: .74em;
+.dev-foot { display: flex; gap: 10px; align-items: center; margin-top: 8px; font-size: 11px;
   color: var(--secondary-text-color, #616161); min-width: 0;
   border-top: 1px solid var(--divider-color, rgba(0,0,0,.12)); padding-top: 6px; }
 .foot-alert { color: var(--warning-color, #e68a00); font-weight: 600; white-space: nowrap; }
@@ -1435,14 +1436,13 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
 
     const html =
       `<div class="shell${this._arrange ? " arrange" : ""}" data-mode="${escapeHtml(mode)}">` +
-      '<div class="head"><div class="head-text">' +
-      `<h2 class="title">${escapeHtml(title)}</h2>` +
-      (center ? `<div class="count-line">${escapeHtml(countText)}</div>` : "") +
-      "</div>" +
+      '<div class="head">' +
+      `<h2 class="title">🏥 ${escapeHtml(title)}</h2>` +
+      (center ? `<span class="sub">${escapeHtml(countText)}</span>` : "") +
       '<div class="head-tools">' +
       modeButton +
       arrangeButton +
-      `<button type="button" class="icon-btn" id="open-settings" aria-label="${escapeHtml(text.settingsAria)}">⚙</button>` +
+      `<button type="button" class="icon-btn" id="open-settings" aria-label="${escapeHtml(text.settingsAria)}">⚙️</button>` +
       "</div></div>" +
       (center ? this._kpiHtml(center) : "") +
       (centers.length ? `<div class="filters">${this._groupChipsHtml(center)}<input id="filter-input" type="search" placeholder="${escapeHtml(text.filterPlaceholder)}" aria-label="${escapeHtml(text.filterAria)}">${centerSelect}</div>` : "") +
