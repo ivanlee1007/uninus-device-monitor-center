@@ -20,10 +20,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
+    ALL_SERVICES,
     DOMAIN,
-    SERVICE_EXPORT_AUDIT,
-    SERVICE_SET_DISPLAY_ORDER,
-    SERVICE_TEST_ALERT_RULE,
 )
 from .runtime import CenterRuntime
 
@@ -61,9 +59,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a monitoring center from a config entry."""
     runtime = CenterRuntime(hass, entry)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = runtime
-    # M4/M5/M6 services ride the entry setup (has_service-guarded, so the
+    # Domain services ride the entry setup (has_service-guarded, so the
     # first entry registers and later ones no-op); async_unload_entry
-    # removes them when the last entry goes away.
+    # removes exactly const.ALL_SERVICES when the last entry goes away.
     from .services import async_register_services
 
     async_register_services(hass)
@@ -125,18 +123,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
-        # Service-level cleanup is this integration's responsibility: the
-        # three services are registered during entry setup, so when the
-        # LAST entry goes away they must be removed too (zero-residue
-        # uninstall — the install-chain gate asserts it). A later entry
-        # setup re-registers them (async_register_services guards with
-        # has_service).
+        # Service-level cleanup is this integration's responsibility: every
+        # service in const.ALL_SERVICES is registered during entry setup, so
+        # when the LAST entry goes away they must be removed too (zero-residue
+        # uninstall — the install-chain gate asserts it by enumerating the
+        # whole domain dict). A later entry setup re-registers them
+        # (async_register_services guards with has_service).
         if not hass.data.get(DOMAIN):
-            for service in (
-                SERVICE_SET_DISPLAY_ORDER,
-                SERVICE_TEST_ALERT_RULE,
-                SERVICE_EXPORT_AUDIT,
-            ):
+            for service in ALL_SERVICES:
                 if hass.services.has_service(DOMAIN, service):
                     hass.services.async_remove(DOMAIN, service)
     return unload_ok

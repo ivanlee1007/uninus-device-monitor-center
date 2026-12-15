@@ -14,8 +14,8 @@ Apache-2.0 lineage, see docs/00-project-lineage.md. Two adaptations:
    host (.223) with every deploy.
 2. This gate verifies what the Marketplace layer delivers, byte-for-byte:
    the release's tag archive installed into a pristine HA 2026.12 container,
-   then the full lifecycle — config entry, three services, served card
-   bytes, entry delete with zero service residue.
+   then the full lifecycle — config entry, the full service contract,
+   served card bytes, entry delete with zero service residue.
 
 Runs on Linux (CI ubuntu runner). Usage:
     python scripts/hacs_gate.py --config DIR --python PY --version v0.7.1
@@ -37,10 +37,20 @@ import zipfile
 DOMAIN = "uninus_device_monitor_center"
 CARD_MEMBER = f"custom_components/{DOMAIN}/www/uninus-device-monitor-center-card.js"
 CARD_FILENAME = "uninus-device-monitor-center-card.js"
+# The full domain service contract — keep in sync with const.ALL_SERVICES
+# (hardcoded on purpose: the gate is an independent acceptance check).
+# The residue assertion below enumerates the WHOLE domain dict, so removal
+# needs no list here; this tuple only verifies registration after load.
 SERVICES = (
     "set_display_order",
     "test_alert_rule",
     "export_audit",
+    "add_device",
+    "update_device",
+    "remove_device",
+    "save_severity_rules",
+    "save_alert_rules",
+    "save_groups",
 )
 
 

@@ -7,7 +7,7 @@ SUBENTRY_TYPE_DEVICE = "device"
 
 # Version contract: manifest.json version == pyproject version == CARD_VERSION
 # == the card JS ``CARD_VERSION`` constant (tests/test_version_contract.py).
-CARD_VERSION = "0.8.10"
+CARD_VERSION = "0.8.11"
 
 DEFAULT_CENTER_NAME = "UNiNUS Device Monitoring Center"
 DEFAULT_DEVICE_TITLE_FALLBACK = "Device"
@@ -240,3 +240,23 @@ CONF_SERVICE_GROUPS = "groups"
 SERVICE_EXPORT_AUDIT = "export_audit"
 CONF_SERVICE_SEVERITY = "severity"
 CONF_SERVICE_DAYS = "days"
+
+# -- Service registry contract ------------------------------------------------
+# Single source of truth for the domain's services: services.py registers
+# exactly these (each has_service-guarded), and __init__.async_unload_entry
+# removes exactly these when the LAST entry goes away — zero-residue
+# uninstall, which the install-chain gate asserts by enumerating the whole
+# domain service dict. A service added to services.py but missed here leaks
+# on uninstall; the lifecycle test's whole-dict assertion catches that drift
+# (a named-list assertion is exactly how the six M8 services once leaked).
+ALL_SERVICES = (
+    SERVICE_SET_DISPLAY_ORDER,
+    SERVICE_TEST_ALERT_RULE,
+    SERVICE_EXPORT_AUDIT,
+    SERVICE_ADD_DEVICE,
+    SERVICE_UPDATE_DEVICE,
+    SERVICE_REMOVE_DEVICE,
+    SERVICE_SAVE_SEVERITY_RULES,
+    SERVICE_SAVE_ALERT_RULES,
+    SERVICE_SAVE_GROUPS,
+)

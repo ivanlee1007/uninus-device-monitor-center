@@ -101,18 +101,19 @@ class RuntimeSensorTests(NativeCase):
         self.assertNotIn(self.entry.entry_id, self.hass.data.get(DOMAIN, {}))
 
     async def test_services_removed_only_with_last_entry(self):
-        """Zero-residue uninstall: the gate's last assertion, in-process."""
-        from custom_components.uninus_device_monitor_center.const import (
-            SERVICE_EXPORT_AUDIT,
-            SERVICE_SET_DISPLAY_ORDER,
-            SERVICE_TEST_ALERT_RULE,
-        )
+        """Zero-residue uninstall: the gate's last assertion, in-process.
 
-        services = (
-            SERVICE_SET_DISPLAY_ORDER,
-            SERVICE_TEST_ALERT_RULE,
-            SERVICE_EXPORT_AUDIT,
-        )
+        Enumerates the WHOLE domain service dict, never a name list: a
+        service registered by a later feature but missed in
+        const.ALL_SERVICES (the unload list) must fail here exactly like
+        the live gate's residue check — a named-list assertion is how the
+        six M8 services once leaked past CI to a release.
+        """
+        from custom_components.uninus_device_monitor_center.const import ALL_SERVICES
+
+        def domain_services() -> set[str]:
+            return set(self.hass.services.async_services().get(DOMAIN, {}))
+
         entry2 = self.make_entry("Second Center")
         await self.setup_center()
         with patch.object(
@@ -123,9 +124,9 @@ class RuntimeSensorTests(NativeCase):
             AsyncMock(return_value=True),
         ):
             self.assertTrue(await async_setup_entry(self.hass, entry2))
-        self.assertTrue(
-            all(self.hass.services.has_service(DOMAIN, name) for name in services)
-        )
+        # Registration contract: exactly const.ALL_SERVICES is live — a
+        # future service missing from the contract fails right here.
+        self.assertEqual(set(ALL_SERVICES), domain_services())
         with patch.object(
             self.hass.config_entries,
             "async_unload_platforms",
@@ -133,19 +134,16 @@ class RuntimeSensorTests(NativeCase):
         ):
             self.assertTrue(await async_unload_entry(self.hass, self.entry))
         # One entry remains — the shared services stay registered.
-        self.assertTrue(
-            all(self.hass.services.has_service(DOMAIN, name) for name in services)
-        )
+        self.assertEqual(set(ALL_SERVICES), domain_services())
+        # (and the whole-dict check above also proves nothing extra leaked)
         with patch.object(
             self.hass.config_entries,
             "async_unload_platforms",
             AsyncMock(return_value=True),
         ):
             self.assertTrue(await async_unload_entry(self.hass, entry2))
-        # Last entry gone — zero service residue.
-        self.assertFalse(
-            any(self.hass.services.has_service(DOMAIN, name) for name in services)
-        )
+        # Last entry gone — zero service residue (whole-dict enumeration).
+        self.assertEqual(set(), domain_services())
 
     # -- sensor projection ---------------------------------------------------
 
