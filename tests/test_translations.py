@@ -72,6 +72,9 @@ EXPECTED_OPTIONS_ERRORS = {
     "invalid_severity",
     "invalid_service",
     "invalid_target",
+    "invalid_threshold",
+    "invalid_threshold_op",
+    "invalid_threshold_value",
     "unexpected_key",
 }
 
@@ -191,7 +194,8 @@ class TranslationContractTests(unittest.TestCase):
                 self.assertTrue(step.get("data"), f"{locale_name} {step_id}.data")
             rule_fields = steps["rule"]["data"]
             self.assertEqual(
-                {"rule_condition_type", "rule_condition_value", "rule_severity", "rule_color"},
+                {"rule_condition_type", "rule_condition_value", "rule_threshold_op",
+                 "rule_threshold_value", "rule_severity", "rule_color"},
                 set(rule_fields),
             )
             for field, text in rule_fields.items():

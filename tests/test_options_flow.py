@@ -59,6 +59,8 @@ from custom_components.uninus_device_monitor_center.const import (
     CONF_RULE_CONDITION_TYPE,
     CONF_RULE_CONDITION_VALUE,
     CONF_RULE_SEVERITY,
+    CONF_RULE_THRESHOLD_OP,
+    CONF_RULE_THRESHOLD_VALUE,
     CONF_SEVERITY_RULES,
     DOMAIN,
     OPTIONS_TAB_ALERTS,
@@ -203,6 +205,7 @@ class CenterOptionsFlowTests(NativeCase):
         self.assertEqual("rule", form["step_id"])
         self.assertEqual(
             {CONF_RULE_CONDITION_TYPE, CONF_RULE_CONDITION_VALUE,
+             CONF_RULE_THRESHOLD_OP, CONF_RULE_THRESHOLD_VALUE,
              CONF_RULE_SEVERITY, CONF_RULE_COLOR},
             fields_of(form["data_schema"]),
         )

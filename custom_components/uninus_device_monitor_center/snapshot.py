@@ -136,6 +136,7 @@ def project_entity(
         state=state.state,
         domain=meta.get("domain"),
         device_class=meta.get("device_class"),
+        entity_id=entity_id,
         rules=severity_rules,
         custom_level=custom_severity,
     )

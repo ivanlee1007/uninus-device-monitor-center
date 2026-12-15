@@ -98,6 +98,8 @@ from .const import (
     CONF_RULE_CONDITION_TYPE,
     CONF_RULE_CONDITION_VALUE,
     CONF_RULE_SEVERITY,
+    CONF_RULE_THRESHOLD_OP,
+    CONF_RULE_THRESHOLD_VALUE,
     CONF_SERVICE_DAYS,
     CONF_SERVICE_ENTRY_ID,
     CONF_SERVICE_SEVERITY,
@@ -125,11 +127,15 @@ from .const import (
     RULE_CONDITION_TYPE_KEY,
     RULE_CONDITION_VALUE_KEY,
     RULE_SEVERITY_KEY,
+    RULE_THRESHOLD_KEY,
     SCHEMA_VERSION,
     SERVICE_EXPORT_AUDIT,
     SEVERITY_CONDITION_TYPES,
     SEVERITY_LEVELS,
     SUBENTRY_TYPE_DEVICE,
+    THRESHOLD_OP_KEY,
+    THRESHOLD_OPS,
+    THRESHOLD_VALUE_KEY,
     USER_SEVERITY_CHOICES,
 )
 from .groups import group_name_for, validate_groups
@@ -150,6 +156,7 @@ _LABEL_FIELD_MAP = {
 _RULE_FIELD_MAP = {
     RULE_CONDITION_TYPE_KEY: CONF_RULE_CONDITION_TYPE,
     RULE_CONDITION_VALUE_KEY: CONF_RULE_CONDITION_VALUE,
+    RULE_THRESHOLD_KEY: CONF_RULE_THRESHOLD_OP,
     RULE_SEVERITY_KEY: CONF_RULE_SEVERITY,
     RULE_COLOR_KEY: CONF_RULE_COLOR,
 }
@@ -300,8 +307,16 @@ _SEVERITY_LABELS = {
 }
 
 _CONDITION_TYPE_LABELS = {
-    "en": {"domain": "domain", "device_class": "device_class"},
-    "zh": {"domain": "domain(領域)", "device_class": "device_class(裝置類別)"},
+    "en": {
+        "domain": "domain",
+        "device_class": "device_class",
+        "entity_id": "entity_id",
+    },
+    "zh": {
+        "domain": "domain(領域)",
+        "device_class": "device_class(裝置類別)",
+        "entity_id": "entity_id(實體)",
+    },
 }
 
 
@@ -321,6 +336,27 @@ def _condition_type_options(language: str) -> list[dict[str, str]]:
         {"value": cond_type, "label": labels[cond_type]}
         for cond_type in SEVERITY_CONDITION_TYPES
     ]
+
+
+_THRESHOLD_NONE_LABEL = {"en": "(no threshold)", "zh": "(無門檻)"}
+
+
+def _threshold_op_options(language: str) -> list[dict[str, str]]:
+    """Numeric-threshold operator picker; '' means no threshold."""
+    return [{"value": "", "label": _THRESHOLD_NONE_LABEL[language]}] + [
+        {"value": op, "label": op} for op in THRESHOLD_OPS
+    ]
+
+
+def _fmt_threshold_value(value: Any) -> str:
+    """Format a stored threshold float for a text field suggested_value."""
+    if value is None:
+        return ""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    return str(int(number)) if number.is_integer() else repr(number)
 
 
 def _alert_severity_options(language: str) -> list[dict[str, str]]:
@@ -997,6 +1033,9 @@ class CenterOptionsFlow(OptionsFlow):
         default_condition = defaults.get(RULE_CONDITION_KEY)
         if not isinstance(default_condition, dict):
             default_condition = {}
+        default_threshold = defaults.get(RULE_THRESHOLD_KEY)
+        if not isinstance(default_threshold, dict):
+            default_threshold = {}
         if user_input is not None:
             raw = {
                 RULE_CONDITION_KEY: {
@@ -1006,6 +1045,12 @@ class CenterOptionsFlow(OptionsFlow):
                 RULE_SEVERITY_KEY: user_input.get(CONF_RULE_SEVERITY),
                 RULE_COLOR_KEY: user_input.get(CONF_RULE_COLOR),
             }
+            threshold_op = clean_text(user_input.get(CONF_RULE_THRESHOLD_OP))
+            if threshold_op:
+                raw[RULE_THRESHOLD_KEY] = {
+                    THRESHOLD_OP_KEY: threshold_op,
+                    THRESHOLD_VALUE_KEY: user_input.get(CONF_RULE_THRESHOLD_VALUE),
+                }
             try:
                 rule = validate_severity_rule(raw)
             except RecordError as err:
@@ -1032,6 +1077,22 @@ class CenterOptionsFlow(OptionsFlow):
                     description={"suggested_value": default_condition.get("value") or ""},
                 ): selector.TextSelector(selector.TextSelectorConfig()),
                 vol.Required(
+                    CONF_RULE_THRESHOLD_OP,
+                    default=default_threshold.get(THRESHOLD_OP_KEY) or "",
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=_threshold_op_options(language)
+                    )
+                ),
+                vol.Required(
+                    CONF_RULE_THRESHOLD_VALUE,
+                    description={
+                        "suggested_value": _fmt_threshold_value(
+                            default_threshold.get(THRESHOLD_VALUE_KEY)
+                        )
+                    },
+                ): selector.TextSelector(selector.TextSelectorConfig()),
+                vol.Required(
                     CONF_RULE_SEVERITY,
                     default=defaults.get(RULE_SEVERITY_KEY) or "normal",
                 ): selector.SelectSelector(
@@ -1050,9 +1111,13 @@ class CenterOptionsFlow(OptionsFlow):
     def _rule_row(self, index: int, rule: dict[str, Any]) -> str:
         condition = rule.get(RULE_CONDITION_KEY)
         condition = condition if isinstance(condition, dict) else {}
+        threshold = rule.get(RULE_THRESHOLD_KEY)
+        threshold = threshold if isinstance(threshold, dict) else {}
+        op = threshold.get(THRESHOLD_OP_KEY)
+        gate = f" {op} {threshold.get(THRESHOLD_VALUE_KEY)}" if op else ""
         return (
             f"#{index + 1} {condition.get(RULE_CONDITION_TYPE_KEY, '?')}:"
-            f"{condition.get(RULE_CONDITION_VALUE_KEY, '?')}"
+            f"{condition.get(RULE_CONDITION_VALUE_KEY, '?')}{gate}"
             f" → {rule.get(RULE_SEVERITY_KEY, '?')} {rule.get(RULE_COLOR_KEY, '')}"
         )
 

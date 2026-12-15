@@ -139,11 +139,15 @@
         "data": {
           "rule_condition_type": "entity 種類",
           "rule_condition_value": "條件值",
+          "rule_threshold_op": "數值門檻",
+          "rule_threshold_value": "門檻值",
           "rule_severity": "等級",
           "rule_color": "顏色"
         },
         "data_description": {
-          "rule_condition_value": "domain(如 sensor)或 device_class(如 battery)。",
+          "rule_condition_value": "domain(如 sensor)、device_class(如 battery)或 entity_id(如 sensor.p130)。",
+          "rule_threshold_op": "選「無」=純種類規則;否則狀態數值須越過此門檻。",
+          "rule_threshold_value": "數值(如 -80),與 entity 原始狀態比較,不做單位換算。",
           "rule_color": "十六進位顏色,例如 #c62828。"
         }
       },
@@ -229,7 +233,7 @@
       "invalid_alert_rules": "告警規則清單無效。",
       "invalid_color": "顏色必須是十六進位格式,例如 #c62828。",
       "invalid_condition": "規則條件無效。",
-      "invalid_condition_type": "條件種類必須是 domain 或 device_class。",
+      "invalid_condition_type": "條件種類必須是 domain、device_class 或 entity_id。",
       "invalid_condition_value": "條件值無效。",
       "invalid_cooldown": "冷卻秒數必須是 0–604800 的整數。",
       "invalid_data": "Data 必須是無模板的有界 JSON 物件。",
@@ -239,6 +243,9 @@
       "invalid_service": "Service 名稱無效。",
       "invalid_severity": "嚴重等級無效。",
       "invalid_target": "Target 無效。",
+      "invalid_threshold": "數值門檻無效。",
+      "invalid_threshold_op": "門檻運算子必須是 <、<=、>、>= 之一。",
+      "invalid_threshold_value": "門檻值必須是數值,例如 -80。",
       "unexpected_key": "提交了未預期的資料。"
     }
   },

@@ -9,8 +9,10 @@ Fixed rules (docs/03 §3.1):
   and custom label levels);
 - ``unknown``/empty state is never treated as a benign "off": without a rule
   hit it floors at ``info``;
-- otherwise the ordered rules match top-down, first hit wins
-  (condition type: ``domain`` or ``device_class``).
+- otherwise the ordered rules match top-down, first hit wins. A rule's
+  condition type is ``domain``, ``device_class`` or ``entity_id``; an
+  optional numeric ``threshold`` further gates the match and never fires
+  on a non-numeric state.
 """
 
 from __future__ import annotations
@@ -45,6 +47,7 @@ def evaluate_entity(
     state: Any,
     domain: str | None = None,
     device_class: str | None = None,
+    entity_id: str | None = None,
     rules: Sequence[Mapping[str, Any]] = (),
     custom_level: str | None = None,
 ) -> dict[str, Any]:
@@ -78,18 +81,21 @@ def evaluate_entity(
                 continue
             cond_type = condition.get("type")
             cond_value = condition.get("value")
-            if cond_type == "domain" and domain is not None and domain == cond_value:
-                level = rule.get("severity")
-                matched_index, matched_rule = index, rule
-                break
-            if (
-                cond_type == "device_class"
-                and device_class is not None
-                and device_class == cond_value
-            ):
-                level = rule.get("severity")
-                matched_index, matched_rule = index, rule
-                break
+            if cond_type == "domain":
+                type_ok = domain is not None and domain == cond_value
+            elif cond_type == "device_class":
+                type_ok = device_class is not None and device_class == cond_value
+            elif cond_type == "entity_id":
+                type_ok = entity_id is not None and entity_id == cond_value
+            else:
+                type_ok = False
+            if not type_ok:
+                continue
+            if not _threshold_passes(rule.get("threshold"), normalized):
+                continue
+            level = rule.get("severity")
+            matched_index, matched_rule = index, rule
+            break
         if level is not None and matched_rule is not None:
             raw_color = matched_rule.get("color")
             color = raw_color if isinstance(raw_color, str) else _default_color(level)
@@ -100,6 +106,42 @@ def evaluate_entity(
         else:
             level, color, reason = "normal", _default_color("normal"), REASON_NO_RULE
     return {"level": level, "color": color, "reason": reason}
+
+
+def _parse_number(value: Any) -> float | None:
+    """float() that tolerates non-numeric input (returns None)."""
+    if isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _threshold_passes(threshold: Any, normalized: str) -> bool:
+    """True when the rule carries no threshold, or the numeric state crosses it.
+
+    A threshold rule never matches a non-numeric state (``on``/``off``/text):
+    there is no number to compare, so such rules simply fall through.
+    """
+    if threshold is None:
+        return True
+    if not isinstance(threshold, Mapping):
+        return False
+    limit = _parse_number(threshold.get("value"))
+    value = _parse_number(normalized)
+    if limit is None or value is None:
+        return False
+    op = threshold.get("op")
+    if op == "<":
+        return value < limit
+    if op == "<=":
+        return value <= limit
+    if op == ">":
+        return value > limit
+    if op == ">=":
+        return value >= limit
+    return False
 
 
 def aggregate_device_level(

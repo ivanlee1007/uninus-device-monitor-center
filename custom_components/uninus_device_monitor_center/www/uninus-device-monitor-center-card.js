@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.13";
+const CARD_VERSION = "0.8.14";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -134,10 +134,14 @@ const UI_TEXT = {
     editRule: "編輯規則",
     fRuleKind: "Entity 種類",
     fRuleCondition: "條件值",
+    fRuleThresholdOp: "數值門檻",
+    fRuleThresholdValue: "門檻值",
     fRuleSeverity: "嚴重等級",
     fRuleColor: "顏色",
     kindDomain: "domain",
     kindDeviceClass: "device_class",
+    kindEntityId: "entity_id",
+    thresholdNone: "— 無門檻",
     up: "↑",
     down: "↓",
     severityDesc: "規則由上而下匹配、取先命中者;顏色全域一致;unavailable 一律視為 offline。",
@@ -147,6 +151,7 @@ const UI_TEXT = {
     colSeverity: "等級",
     colColor: "顏色",
     requireCondition: "必填:條件值",
+    requireThresholdValue: "必填:門檻值數值",
     addAlert: "＋ 新增告警規則",
     editAlert: "編輯告警規則",
     fAlertSeverity: "觸發等級",
@@ -294,10 +299,14 @@ const UI_TEXT = {
     editRule: "Edit rule",
     fRuleKind: "Entity kind",
     fRuleCondition: "Condition value",
+    fRuleThresholdOp: "Numeric threshold",
+    fRuleThresholdValue: "Threshold value",
     fRuleSeverity: "Severity",
     fRuleColor: "Color",
     kindDomain: "domain",
     kindDeviceClass: "device_class",
+    kindEntityId: "entity_id",
+    thresholdNone: "— none",
     up: "↑",
     down: "↓",
     severityDesc: "Rules match top-down, first hit wins; colors are global; unavailable is always offline.",
@@ -307,6 +316,7 @@ const UI_TEXT = {
     colSeverity: "Severity",
     colColor: "Color",
     requireCondition: "Required: condition value",
+    requireThresholdValue: "Required: numeric threshold",
     addAlert: "＋ Add alert rule",
     editAlert: "Edit alert rule",
     fAlertSeverity: "Trigger level",
@@ -702,6 +712,9 @@ const STYLES = `
 .set-labelrows { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
 .set-labelrow { display: flex; gap: 6px; align-items: center; }
 .set-labelrow .set-select, .set-labelrow .set-input { flex: 1 1 auto; min-width: 0; width: auto; }
+.set-colorrow { display: flex; gap: 6px; align-items: center; }
+.set-colorrow .set-input { flex: 1 1 auto; min-width: 0; }
+.set-colorpick { width: 44px; height: 34px; padding: 2px; flex: 0 0 auto; cursor: pointer; border: 1px solid var(--divider-color, rgba(0,0,0,.2)); border-radius: 8px; background: none; }
 .set-formactions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
 .pill-btn { padding: 6px 12px; border-radius: 8px; font: inherit; font-size: .86em; cursor: pointer;
   border: 1px solid var(--divider-color, rgba(0,0,0,.2));
@@ -1909,17 +1922,19 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     const settings = (center && center.settings) || {};
     const rules = Array.isArray(settings.severity_rules) ? settings.severity_rules : [];
     const sev = this._settingsSeverityLabels(text);
-    const kindLabels = { domain: text.kindDomain, device_class: text.kindDeviceClass };
+    const kindLabels = { domain: text.kindDomain, device_class: text.kindDeviceClass, entity_id: text.kindEntityId };
     const rows = rules.map((rule, index) => {
       const condition = (rule && rule.condition) || {};
       const kind = kindLabels[condition.type] || condition.type || "?";
       const value = condition.value || "?";
+      const threshold = (rule && rule.threshold) || {};
+      const gate = threshold.op ? ` ${threshold.op} ${threshold.value}` : "";
       const level = rule.severity || "?";
       return (
         `<tr>` +
         `<td>${index + 1}</td>` +
         `<td>${escapeHtml(kind)}</td>` +
-        `<td class="set-mono">${escapeHtml(value)}</td>` +
+        `<td class="set-mono">${escapeHtml(value + gate)}</td>` +
         `<td><span class="set-sevchip" data-sev="${escapeHtml(level)}">${escapeHtml(sev[level] || level)}</span></td>` +
         `<td><span class="set-swatch" style="background:${escapeHtml(rule.color || "#888")}"></span> <span class="set-mono">${escapeHtml(rule.color || "")}</span></td>` +
         `<td class="set-actions">` +
@@ -1944,9 +1959,9 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
   }
 
   _settingsRuleFormHtml(form, text) {
-    const kindOptions = ["domain", "device_class"]
+    const kindOptions = ["domain", "device_class", "entity_id"]
       .map((kind) => {
-        const labels = { domain: text.kindDomain, device_class: text.kindDeviceClass };
+        const labels = { domain: text.kindDomain, device_class: text.kindDeviceClass, entity_id: text.kindEntityId };
         return `<option value="${kind}"${form.condition_type === kind ? " selected" : ""}>${escapeHtml(labels[kind])}</option>`;
       })
       .join("");
@@ -1956,13 +1971,22 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
         return `<option value="${level}"${form.severity === level ? " selected" : ""}>${escapeHtml(labels[level])}</option>`;
       })
       .join("");
+    const opOptions = ["", "<", "<=", ">", ">="]
+      .map((op) => {
+        const label = op === "" ? text.thresholdNone : op;
+        return `<option value="${op}"${(form.threshold_op || "") === op ? " selected" : ""}>${escapeHtml(label)}</option>`;
+      })
+      .join("");
+    const colorValue = /^#[0-9a-fA-F]{6}$/.test(form.color || "") ? form.color : "#c62828";
     return (
       `<div class="set-form">` +
       `<h4>${escapeHtml(form.index == null ? text.addRule : text.editRule)}</h4>` +
       `<div class="set-field"><label>${escapeHtml(text.fRuleKind)}</label><select class="set-select" data-setfield="condition_type">${kindOptions}</select></div>` +
-      `<div class="set-field"><label>${escapeHtml(text.fRuleCondition)}</label><input type="text" class="set-input" data-setfield="condition_value" value="${escapeHtml(form.condition_value || "")}" placeholder="sensor / battery"></div>` +
+      `<div class="set-field"><label>${escapeHtml(text.fRuleCondition)}</label><input type="text" class="set-input" data-setfield="condition_value" value="${escapeHtml(form.condition_value || "")}" placeholder="sensor / battery / sensor.p130"></div>` +
+      `<div class="set-field"><label>${escapeHtml(text.fRuleThresholdOp)}</label><select class="set-select" data-setfield="threshold_op">${opOptions}</select></div>` +
+      `<div class="set-field"><label>${escapeHtml(text.fRuleThresholdValue)}</label><input type="text" class="set-input" data-setfield="threshold_value" value="${escapeHtml(form.threshold_value == null ? "" : String(form.threshold_value))}" placeholder="-80"></div>` +
       `<div class="set-field"><label>${escapeHtml(text.fRuleSeverity)}</label><select class="set-select" data-setfield="severity">${sevOptions}</select></div>` +
-      `<div class="set-field"><label>${escapeHtml(text.fRuleColor)}</label><input type="text" class="set-input" data-setfield="color" value="${escapeHtml(form.color || "#c62828")}" placeholder="#c62828"></div>` +
+      `<div class="set-field"><label>${escapeHtml(text.fRuleColor)}</label><div class="set-colorrow"><input type="color" class="set-colorpick" data-colorpick="color" value="${colorValue}" aria-label="${escapeHtml(text.fRuleColor)}"><input type="text" class="set-input" data-setfield="color" value="${escapeHtml(form.color || "#c62828")}" placeholder="#c62828"></div></div>` +
       `<div class="set-formactions">` +
       `<button type="button" class="pill-btn" data-setaction="cancel-rule">${escapeHtml(text.fCancel)}</button>` +
       `<button type="button" class="pill-btn primary" data-setaction="save-rule">${escapeHtml(text.fSave)}</button>` +
@@ -2224,6 +2248,10 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
         if (!active) return;
         const field = el.dataset.setfield;
         active.form[field] = isCheck ? el.checked : el.value;
+        if (field === "color") {
+          const pick = root.querySelector('[data-colorpick="color"]');
+          if (pick && /^#[0-9a-fA-F]{6}$/.test(el.value)) pick.value = el.value;
+        }
         if (active.kind === "device" && (field === "device_id" || field === "rep_mode")) {
           if (field === "device_id") {
             active.form.rep_entity = "";
@@ -2231,6 +2259,17 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
           }
           this._render();
         }
+      });
+    });
+    root.querySelectorAll("[data-colorpick]").forEach((el) => {
+      el.addEventListener("input", () => {
+        this._clearSettingsError();
+        const active = this._activeForm();
+        if (!active) return;
+        active.form[el.dataset.colorpick] = el.value;
+        const row = el.closest(".set-field");
+        const hex = row && row.querySelector('[data-setfield="color"]');
+        if (hex) hex.value = el.value;
       });
     });
     root.querySelectorAll("[data-setlabelfield]").forEach((el) => {
@@ -2323,7 +2362,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       return;
     }
     if (action === "add-rule") {
-      this._ruleForm = { index: null, condition_type: "domain", condition_value: "", severity: "warning", color: "#ff9800" };
+      this._ruleForm = { index: null, condition_type: "domain", condition_value: "", threshold_op: "", threshold_value: "", severity: "warning", color: "#ff9800" };
       this._settingsError = null;
       this._render();
       return;
@@ -2332,10 +2371,13 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       const rule = (settings.severity_rules || [])[Number(el.dataset.ruleIndex)];
       if (!rule) return;
       const condition = rule.condition || {};
+      const threshold = rule.threshold || {};
       this._ruleForm = {
         index: Number(el.dataset.ruleIndex),
         condition_type: condition.type || "domain",
         condition_value: condition.value || "",
+        threshold_op: threshold.op || "",
+        threshold_value: threshold.value == null ? "" : threshold.value,
         severity: rule.severity || "warning",
         color: rule.color || "#ff9800",
       };
@@ -2501,6 +2543,15 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       severity: form.severity,
       color: form.color,
     };
+    if (form.threshold_op) {
+      const raw = String(form.threshold_value == null ? "" : form.threshold_value).trim();
+      const num = Number(raw);
+      if (raw === "" || !Number.isFinite(num)) {
+        this._settingsFail(text.requireThresholdValue);
+        return;
+      }
+      rule.threshold = { op: form.threshold_op, value: num };
+    }
     const rules = (settings.severity_rules || []).map((item) => ({ ...item }));
     if (form.index == null) rules.push(rule);
     else rules[form.index] = rule;

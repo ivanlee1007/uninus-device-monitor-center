@@ -7,7 +7,7 @@ SUBENTRY_TYPE_DEVICE = "device"
 
 # Version contract: manifest.json version == pyproject version == CARD_VERSION
 # == the card JS ``CARD_VERSION`` constant (tests/test_version_contract.py).
-CARD_VERSION = "0.8.13"
+CARD_VERSION = "0.8.14"
 
 DEFAULT_CENTER_NAME = "UNiNUS Device Monitoring Center"
 DEFAULT_DEVICE_TITLE_FALLBACK = "Device"
@@ -63,8 +63,10 @@ DEFAULT_SEVERITY_COLORS = {
 # User-selectable severity levels (labels' custom choice AND rule targets);
 # offline is system-owned (unavailable/missing is always offline).
 USER_SEVERITY_CHOICES = ("normal", "info", "warning", "critical")
-SEVERITY_CONDITION_TYPES = ("domain", "device_class")
+SEVERITY_CONDITION_TYPES = ("domain", "device_class", "entity_id")
 MAX_CONDITION_VALUE_LENGTH = 64
+# Numeric threshold (optional per severity rule): comparison operators.
+THRESHOLD_OPS = ("<", "<=", ">", ">=")
 COLOR_PATTERN = r"#[0-9a-fA-F]{6}"
 
 # Entry options key holding the ordered global rule list (docs/03 §2.1).
@@ -75,6 +77,9 @@ RULE_CONDITION_TYPE_KEY = "type"
 RULE_CONDITION_VALUE_KEY = "value"
 RULE_SEVERITY_KEY = "severity"
 RULE_COLOR_KEY = "color"
+RULE_THRESHOLD_KEY = "threshold"
+THRESHOLD_OP_KEY = "op"
+THRESHOLD_VALUE_KEY = "value"
 # Label record key for the custom severity (None = follow type rules).
 LABEL_SEVERITY_KEY = "severity"
 CONF_LABEL_SEVERITY = "label_severity"
@@ -94,6 +99,8 @@ CONF_RULE_CONDITION_TYPE = "rule_condition_type"
 CONF_RULE_CONDITION_VALUE = "rule_condition_value"
 CONF_RULE_SEVERITY = "rule_severity"
 CONF_RULE_COLOR = "rule_color"
+CONF_RULE_THRESHOLD_OP = "rule_threshold_op"
+CONF_RULE_THRESHOLD_VALUE = "rule_threshold_value"
 ACTION_ADD_RULE = "__add_rule__"
 ACTION_MOVE_UP_PREFIX = "up:"
 ACTION_MOVE_DOWN_PREFIX = "down:"

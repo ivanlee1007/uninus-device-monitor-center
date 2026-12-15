@@ -139,11 +139,15 @@
         "data": {
           "rule_condition_type": "Entity kind",
           "rule_condition_value": "Condition value",
+          "rule_threshold_op": "Numeric threshold",
+          "rule_threshold_value": "Threshold value",
           "rule_severity": "Severity",
           "rule_color": "Color"
         },
         "data_description": {
-          "rule_condition_value": "A domain (e.g. sensor) or device_class (e.g. battery).",
+          "rule_condition_value": "A domain (e.g. sensor), device_class (e.g. battery), or entity_id (e.g. sensor.p130).",
+          "rule_threshold_op": "None = pure kind rule; otherwise the numeric state must cross this operator.",
+          "rule_threshold_value": "A number (e.g. -80) compared against the raw entity state, no unit conversion.",
           "rule_color": "Hex color, e.g. #c62828."
         }
       },
@@ -229,7 +233,7 @@
       "invalid_alert_rules": "The alert rule list is not valid.",
       "invalid_color": "The color must be a hex color like #c62828.",
       "invalid_condition": "The rule condition is not valid.",
-      "invalid_condition_type": "The condition type must be domain or device_class.",
+      "invalid_condition_type": "The condition type must be domain, device_class, or entity_id.",
       "invalid_condition_value": "The condition value is not valid.",
       "invalid_cooldown": "The cooldown must be an integer between 0 and 604800.",
       "invalid_data": "Data must be a bounded JSON object without templates.",
@@ -239,6 +243,9 @@
       "invalid_service": "The service name is not valid.",
       "invalid_severity": "The severity level is not valid.",
       "invalid_target": "The target is not valid.",
+      "invalid_threshold": "The numeric threshold is not valid.",
+      "invalid_threshold_op": "The threshold operator must be one of <, <=, >, >=.",
+      "invalid_threshold_value": "The threshold value must be a number, e.g. -80.",
       "unexpected_key": "Unexpected data was submitted."
     }
   },

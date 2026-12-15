@@ -153,5 +153,93 @@ class NormalizationTests(unittest.TestCase):
         self.assertEqual("", normalized_state(42))
 
 
+class EntityIdAndThresholdTests(unittest.TestCase):
+    def test_entity_id_rule_matches_exact(self):
+        rules = [{"condition": {"type": "entity_id", "value": "sensor.p130_wifi"},
+                  "severity": "critical", "color": "#c62828"}]
+        hit = evaluate_entity(state="-85", entity_id="sensor.p130_wifi", rules=rules)
+        self.assertEqual("critical", hit["level"])
+        self.assertEqual("rule_matched#0", hit["reason"])
+        miss = evaluate_entity(state="-85", entity_id="sensor.other", rules=rules)
+        self.assertEqual("normal", miss["level"])
+
+    def test_threshold_below_matches(self):
+        rules = [{"condition": {"type": "device_class", "value": "signal_strength"},
+                  "threshold": {"op": "<", "value": -80.0},
+                  "severity": "critical", "color": "#c62828"}]
+        hit = evaluate_entity(state="-85", device_class="signal_strength", rules=rules)
+        self.assertEqual("critical", hit["level"])
+
+    def test_threshold_above_does_not_match(self):
+        rules = [{"condition": {"type": "device_class", "value": "signal_strength"},
+                  "threshold": {"op": "<", "value": -80.0},
+                  "severity": "critical", "color": "#c62828"}]
+        miss = evaluate_entity(state="-60", device_class="signal_strength", rules=rules)
+        self.assertEqual("normal", miss["level"])
+
+    def test_threshold_equality_boundary(self):
+        rules = [{"condition": {"type": "domain", "value": "sensor"},
+                  "threshold": {"op": "<=", "value": -80.0},
+                  "severity": "warning", "color": "#ef6c00"}]
+        self.assertEqual("warning",
+            evaluate_entity(state="-80", domain="sensor", rules=rules)["level"])
+        self.assertEqual("normal",
+            evaluate_entity(state="-79", domain="sensor", rules=rules)["level"])
+
+    def test_non_numeric_state_skips_threshold_rule(self):
+        rules = [{"condition": {"type": "domain", "value": "sensor"},
+                  "threshold": {"op": "<", "value": -80.0},
+                  "severity": "critical", "color": "#c62828"}]
+        result = evaluate_entity(state="on", domain="sensor", rules=rules)
+        self.assertEqual("normal", result["level"])
+
+    def test_threshold_requires_type_match_too(self):
+        rules = [{"condition": {"type": "device_class", "value": "signal_strength"},
+                  "threshold": {"op": "<", "value": -80.0},
+                  "severity": "critical", "color": "#c62828"}]
+        miss = evaluate_entity(state="-85", device_class="temperature", rules=rules)
+        self.assertEqual("normal", miss["level"])
+
+    def test_range_ordering_first_hit_wins(self):
+        rules = [
+            {"condition": {"type": "device_class", "value": "signal_strength"},
+             "threshold": {"op": "<", "value": -80.0},
+             "severity": "critical", "color": "#c62828"},
+            {"condition": {"type": "device_class", "value": "signal_strength"},
+             "threshold": {"op": "<", "value": -60.0},
+             "severity": "warning", "color": "#ef6c00"},
+        ]
+        self.assertEqual("critical",
+            evaluate_entity(state="-85", device_class="signal_strength", rules=rules)["level"])
+        self.assertEqual("warning",
+            evaluate_entity(state="-70", device_class="signal_strength", rules=rules)["level"])
+        self.assertEqual("normal",
+            evaluate_entity(state="-50", device_class="signal_strength", rules=rules)["level"])
+
+    def test_offline_beats_threshold(self):
+        rules = [{"condition": {"type": "domain", "value": "sensor"},
+                  "threshold": {"op": "<", "value": -80.0},
+                  "severity": "critical", "color": "#c62828"}]
+        result = evaluate_entity(state="unavailable", domain="sensor", rules=rules)
+        self.assertEqual("offline", result["level"])
+
+    def test_threshold_operator_gt(self):
+        rules = [{"condition": {"type": "domain", "value": "sensor"},
+                  "threshold": {"op": ">", "value": 90.0},
+                  "severity": "critical", "color": "#c62828"}]
+        self.assertEqual("critical",
+            evaluate_entity(state="95", domain="sensor", rules=rules)["level"])
+        self.assertEqual("normal",
+            evaluate_entity(state="85", domain="sensor", rules=rules)["level"])
+
+    def test_unknown_with_threshold_rule_falls_to_info(self):
+        # unknown is non-numeric -> threshold rule skips -> info floor (never benign-critical)
+        rules = [{"condition": {"type": "domain", "value": "sensor"},
+                  "threshold": {"op": "<", "value": -80.0},
+                  "severity": "critical", "color": "#c62828"}]
+        result = evaluate_entity(state="unknown", domain="sensor", rules=rules)
+        self.assertEqual("info", result["level"])
+
+
 if __name__ == "__main__":
     unittest.main()
