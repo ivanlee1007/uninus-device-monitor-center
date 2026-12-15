@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.11";
+const CARD_VERSION = "0.8.12";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
