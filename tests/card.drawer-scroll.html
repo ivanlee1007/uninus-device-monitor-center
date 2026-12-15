@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><title>card drawer-scroll harness</title></head>
+<body>
+<div id="host"></div>
+<script src="../custom_components/uninus_device_monitor_center/www/uninus-device-monitor-center-card.js"></script>
+<script>
+// Real-DOM regression harness for the drawer scroll-preservation fix. The
+// device drawer (.drawer-body) is a scrollable read surface, but _render()
+// rebuilds the whole shadow DOM on every background snapshot refresh — which
+// recreated .drawer-body fresh (scrollTop 0) and yanked the user back to the
+// top mid-read. _render now captures the drawer scroll offset before the
+// rebuild and restores it after (same shape as the focus-preservation fix).
+// Mirrors card.focus.html: the node runner reads results from a base64
+// data-drawer-scroll attribute (or data-failure) via chrome --dump-dom.
+(function () {
+  const publish = (obj) =>
+    document.documentElement.setAttribute(
+      "data-drawer-scroll",
+      btoa(unescape(encodeURIComponent(JSON.stringify(obj))))
+    );
+  const fail = (err) =>
+    document.documentElement.setAttribute(
+      "data-failure",
+      String((err && err.stack) || err).slice(0, 500)
+    );
+
+  // One device with enough audit rows to make the drawer genuinely scrollable.
+  // The rows come from the snapshot, so they survive every rebuild.
+  const AUDIT_ROWS = [];
+  for (let i = 0; i < 45; i++) {
+    AUDIT_ROWS.push({
+      ts: "2026-12-14T09:" + String(i).padStart(2, "0") + ":00+08:00",
+      severity: i % 7 === 0 ? "warning" : "normal",
+      action: i % 3 === 0 ? "state-write" : "poll",
+      entity_id: "sensor.a",
+      old_value: String(i),
+      new_value: String(i + 1),
+    });
+  }
+  const SNAPSHOT = {
+    schema_version: 1, generated_at: "2026-12-14T09:00:00+08:00",
+    centers: [{
+      entry_id: "entry-test", title: "測試中心",
+      counts: { devices: 1, labels: 0, entities: 1, invalid: 0, alerts: 0, severity: { normal: 1 } },
+      devices: [
+        { subentry_id: "sub-1", name: "水桶1", device_id: "dev1", device_name: "device-one",
+          manufacturer: "UNiNUS", model: "USS-P130",
+          severity: { level: "normal" }, group_id: "", group: null,
+          rep: { entity_id: "sensor.a", entity_name: "感測A", mode: "state", value: "1", unit: "", available: true, last_changed: "2026-12-14T09:00:00+08:00" },
+          labels: [], alerts: { active: 0 }, audit: { rows: AUDIT_ROWS } }
+      ],
+      settings: { severity_rules: [], alert_rules: [], groups: {} }
+    }],
+    totals: { devices: 1, labels: 0, entities: 1, invalid: 0, alerts: 0, severity: { normal: 1 } }
+  };
+  const hass = {
+    language: "zh-Hant",
+    callWS: () => Promise.resolve(SNAPSHOT),
+    callService: () => Promise.resolve(),
+    services: { uninus_device_monitor_center: {}, notify: { services: {} }, script: { services: {} }, homeassistant: { services: {} } },
+    devices: [ { device_id: "dev1", name: "Device One" } ],
+    entities: [ { entity_id: "sensor.a", device_id: "dev1", name: "Sensor A" } ],
+    connection: { sendMessagePromise: () => Promise.resolve() },
+    config: { version: "2026.12.2" }
+  };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const results = [];
+  const check = (name, pass, detail) => results.push({ name, pass: !!pass, detail: detail || "" });
+  const done = () => publish({ passed: results.filter((r) => r.pass).length, total: results.length, results });
+
+  const el = document.createElement("uninus-device-monitor-center-card");
+  try { el.setConfig({ type: "custom:uninus-device-monitor-center-card" }); } catch (e) { /* first paint */ }
+  document.getElementById("host").appendChild(el);
+
+  (async function run() {
+    el.hass = hass;
+    await sleep(600); // debounce + snapshot fetch + render
+    let sr = el.shadowRoot;
+    check("card rendered", sr && sr.querySelectorAll(".device-card").length === 1,
+      "cards=" + (sr ? sr.querySelectorAll(".device-card").length : "n/a"));
+
+    // Open the device drawer.
+    el._drawerSubentryId = "sub-1";
+    el._render();
+    await sleep(60);
+    sr = el.shadowRoot;
+    let body = sr.querySelector(".drawer-body");
+    check("drawer open + .drawer-body present", !!body);
+    if (!body) { done(); return; }
+
+    // The drawer must actually be scrollable (audit content overflows).
+    check("drawer is scrollable", body.scrollHeight > body.clientHeight + 5,
+      "scrollH=" + body.scrollHeight + " clientH=" + body.clientHeight);
+
+    // Scroll to the bottom.
+    body.scrollTop = body.scrollHeight;
+    await sleep(20);
+    const before = body.scrollTop;
+    check("scrolled to bottom (scrollTop > 0)", before > 0, "scrollTop=" + before);
+
+    // T1 — a background snapshot refresh must NOT reset the drawer scroll.
+    await el._fetch();
+    await sleep(60);
+    sr = el.shadowRoot;
+    body = sr.querySelector(".drawer-body");
+    check("drawer still open after background fetch", !!body);
+    const afterFetch = body ? body.scrollTop : -1;
+    check("drawer scroll preserved after background _fetch", afterFetch === before && afterFetch > 0,
+      "before=" + before + " after=" + afterFetch);
+
+    // T2 — a direct user-driven re-render must also preserve the scroll.
+    el._render();
+    await sleep(40);
+    sr = el.shadowRoot;
+    body = sr.querySelector(".drawer-body");
+    const afterRender = body ? body.scrollTop : -1;
+    check("drawer scroll preserved after direct _render", afterRender === before && afterRender > 0,
+      "before=" + before + " after=" + afterRender);
+
+    done();
+  })().catch(fail);
+})();
+</script>
+</body>
+</html>

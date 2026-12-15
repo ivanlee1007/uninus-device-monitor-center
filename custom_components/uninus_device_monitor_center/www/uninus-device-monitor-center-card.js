@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.12";
+const CARD_VERSION = "0.8.13";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -1480,6 +1480,14 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       }
     }
 
+    // Drawer scroll preservation: the rebuild recreates .drawer-body (a fresh
+    // element starts at scrollTop 0), so a background snapshot refresh landing
+    // mid-read would yank the open drawer back to the top. Capture the offset
+    // before the rebuild and restore it after — same capture/restore shape as
+    // the focus preservation above.
+    const drawerBody = root.querySelector(".drawer-body");
+    const drawerScrollTop = drawerBody ? drawerBody.scrollTop : 0;
+
     root.innerHTML = `<style>${STYLES}</style>${html}`;
     this._wire(root);
     this._applyWidthProfile();
@@ -1496,6 +1504,13 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
           }
         }
       }
+    }
+
+    // Restore the drawer's scroll offset (captured before the rebuild) so a
+    // background refresh no longer snaps an open drawer back to the top.
+    if (drawerScrollTop > 0) {
+      const body = root.querySelector(".drawer-body");
+      if (body) body.scrollTop = drawerScrollTop;
     }
   }
 
