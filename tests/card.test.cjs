@@ -763,3 +763,32 @@ test("resize observer drives the narrow/wide width profile from card dimensions"
   card.disconnectedCallback();
   assert.equal(observer.disconnected, true);
 });
+
+
+test("alert service options build from the real flat hass.services shape (regression)", () => {
+  // Real HA frontend shape (verified on HA 2026.12): services[domain] is a
+  // flat map of service name -> schema. The old nested `.services` read
+  // returned undefined and left the alert-form service dropdown empty.
+  const card = newCard({});
+  card._hass = {
+    services: {
+      notify: { mobile_app_iphone: {}, line_notification: {}, notify: {} },
+      script: { notify_all: {} },
+      homeassistant: { restart: {} },
+    },
+  };
+  const opts = card._alertServiceOptions();
+  assert.ok(opts.includes("notify.mobile_app_iphone"), opts.join(","));
+  assert.ok(opts.includes("notify.line_notification"));
+  assert.ok(opts.includes("script.notify_all"));
+  assert.ok(opts.includes("homeassistant.restart"));
+  assert.deepEqual(opts, [...opts].sort());
+});
+
+test("alert service options tolerate missing or malformed services", () => {
+  const card = newCard({});
+  card._hass = undefined;
+  assert.deepEqual(card._alertServiceOptions(), []);
+  card._hass = { services: { notify: null, script: 42, homeassistant: { restart: {} } } };
+  assert.deepEqual(card._alertServiceOptions(), ["homeassistant.restart"]);
+});

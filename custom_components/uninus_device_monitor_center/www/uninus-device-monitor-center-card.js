@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.15";
+const CARD_VERSION = "0.8.16";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -2045,8 +2045,12 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     if (!services || typeof services !== "object") return [];
     const out = [];
     for (const domain of Object.keys(services)) {
-      const names = (services[domain] && services[domain].services) || {};
-      for (const name of Object.keys(names)) out.push(`${domain}.${name}`);
+      // Real frontend shape (verified on HA 2026.12): services[domain] is a
+      // flat map of service name -> call schema. The old nested `.services`
+      // read always returned undefined and left the dropdown empty.
+      const bucket = services[domain];
+      if (!bucket || typeof bucket !== "object") continue;
+      for (const name of Object.keys(bucket)) out.push(`${domain}.${name}`);
     }
     return out.sort();
   }
