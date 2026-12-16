@@ -37,10 +37,18 @@
     language: "zh-Hant",
     callWS: () => Promise.resolve(SNAPSHOT),
     callService: (domain, service, data) => { serviceCalls.push({ domain, service, data }); return Promise.resolve(); },
-    services: { uninus_device_monitor_center: {}, notify: { services: {} }, script: { services: {} }, homeassistant: { services: {} } },
+    // Real flat shape (verified on HA 2026.12): domain -> {serviceName: schema}.
+    services: {
+      notify: { mobile_app_iphone: {}, line_notification: {} },
+      script: { notify_all: {} },
+      homeassistant: { restart: {} }
+    },
     devices: [
       { device_id: "dev1", name: "Device One" },
-      { device_id: "dev2", name: "Device Two" }
+      { device_id: "dev2", name: "Device Two" },
+      { device_id: "dev3", name: "Water Pump" },
+      { device_id: "dev4", name: "P130 Meter", name_by_user: "p130" },
+      { device_id: "dev5", name: "" }
     ],
     entities: [
       { entity_id: "sensor.a", device_id: "dev1", name: "Sensor A" },
@@ -212,6 +220,79 @@
     check("valid save succeeds after a prior error",
       serviceCalls.length === 1 && serviceCalls[0].service === "add_device" && !el._settingsError,
       "calls=" + serviceCalls.length + " err=" + el._settingsError);
+
+    // --- device picker filter (v0.8.17) ---
+    el._settingsTab = "devices";
+    el._settingsAction("add-device");
+    await sleep(40);
+    sr = el.shadowRoot;
+    const devFilterIn = sr.querySelector('[data-setfilter="device"]');
+    check("device filter input present", !!devFilterIn);
+    const devCount0 = sr.querySelector(".set-filtercount");
+    check("filter counter shows shown/total", !!devCount0 && devCount0.textContent === "5/5",
+      "count=" + (devCount0 && devCount0.textContent));
+    const devSel2 = sr.querySelector('[data-setfield="device_id"]');
+    setVal(devFilterIn, "pump", "input");
+    const pumpOpts = [...devSel2.options].map((o) => o.value).filter(Boolean);
+    check("filter narrows options in place", pumpOpts.join(",") === "dev3", "opts=" + pumpOpts.join(","));
+    check("counter follows filter", sr.querySelector(".set-filtercount").textContent === "1/5",
+      "count=" + sr.querySelector(".set-filtercount").textContent);
+    // selection pinning: pick dev2, then filter it away
+    setVal(devFilterIn, "", "input");
+    setVal(devSel2, "dev2", "change");
+    await sleep(40);
+    sr = el.shadowRoot;
+    check("device selection syncs", el._deviceForm && el._deviceForm.device_id === "dev2",
+      "device_id=" + (el._deviceForm && el._deviceForm.device_id));
+    const devFilterIn2 = sr.querySelector('[data-setfilter="device"]');
+    check("filter text survives re-render", devFilterIn2.value === "");
+    setVal(devFilterIn2, "pump", "input");
+    const devSel3 = sr.querySelector('[data-setfield="device_id"]');
+    const pinnedOpts = [...devSel3.options].map((o) => o.value);
+    check("hidden selection stays pinned", pinnedOpts[1] === "dev2" && pinnedOpts.includes("dev3"),
+      "opts=" + pinnedOpts.join(","));
+    check("select value survives filtering", devSel3.value === "dev2", "value=" + devSel3.value);
+    // no-match state
+    setVal(sr.querySelector('[data-setfilter="device"]'), "zzz", "input");
+    const devSel4 = sr.querySelector('[data-setfield="device_id"]');
+    const opts4 = [...devSel4.options];
+    check("no-match shows disabled placeholder", opts4.some((o) => o.disabled && o.value === ""),
+      "opts=" + opts4.map((o) => o.value + (o.disabled ? "(d)" : "")).join(","));
+    check("counter shows zero", sr.querySelector(".set-filtercount").textContent === "0/5",
+      "count=" + sr.querySelector(".set-filtercount").textContent);
+    // reopening the form clears the filter
+    el._settingsAction("add-device");
+    await sleep(40);
+    sr = el.shadowRoot;
+    check("reopening form clears filter",
+      sr.querySelector('[data-setfilter="device"]').value === "" &&
+      sr.querySelector(".set-filtercount").textContent === "5/5",
+      "count=" + sr.querySelector(".set-filtercount").textContent);
+
+    // --- alert service filter (v0.8.17) ---
+    el._settingsTab = "alerts";
+    el._settingsAction("add-alert");
+    await sleep(40);
+    sr = el.shadowRoot;
+    const svcFilterIn = sr.querySelector('[data-setfilter="service"]');
+    check("service filter input present", !!svcFilterIn);
+    const svcSel2 = sr.querySelector('[data-setfield="service"]');
+    check("service counter total", sr.querySelector(".set-filtercount").textContent === "4/4",
+      "count=" + sr.querySelector(".set-filtercount").textContent);
+    setVal(svcFilterIn, "line", "input");
+    const lineOpts = [...svcSel2.options].map((o) => o.value).filter(Boolean);
+    check("service filter narrows", lineOpts.join(",") === "notify.line_notification", "opts=" + lineOpts.join(","));
+    // pinning: select mobile_app_iphone, then filter it away
+    setVal(svcFilterIn, "", "input");
+    setVal(svcSel2, "notify.mobile_app_iphone", "change");
+    check("service syncs to form", el._alertForm && el._alertForm.service === "notify.mobile_app_iphone",
+      "service=" + (el._alertForm && el._alertForm.service));
+    setVal(sr.querySelector('[data-setfilter="service"]'), "line", "input");
+    const svcSel3 = sr.querySelector('[data-setfield="service"]');
+    const svcPinned = [...svcSel3.options].map((o) => o.value);
+    check("hidden service stays pinned",
+      svcPinned.includes("notify.mobile_app_iphone") && svcPinned.includes("notify.line_notification"),
+      "opts=" + svcPinned.join(","));
 
     // --- severity rule form: kind-aware condition-value suggestions ---
     el._settingsTab = "severity";

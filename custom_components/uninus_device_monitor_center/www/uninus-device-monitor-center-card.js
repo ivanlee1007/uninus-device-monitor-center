@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.16";
+const CARD_VERSION = "0.8.17";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -156,6 +156,9 @@ const UI_TEXT = {
     editAlert: "編輯告警規則",
     fAlertSeverity: "觸發等級",
     fAlertService: "Service",
+    filterDevice: "篩選名稱或 ID…",
+    filterService: "篩選服務…",
+    noMatch: "無相符項目",
     fAlertTarget: "Target entities(逗號分隔)",
     fAlertData: "Data(JSON)",
     fAlertCooldown: "冷卻(秒)",
@@ -321,6 +324,9 @@ const UI_TEXT = {
     editAlert: "Edit alert rule",
     fAlertSeverity: "Trigger level",
     fAlertService: "Service",
+    filterDevice: "Filter by name or id…",
+    filterService: "Filter by service…",
+    noMatch: "No matches",
     fAlertTarget: "Target entities (comma-separated)",
     fAlertData: "Data (JSON)",
     fAlertCooldown: "Cooldown (s)",
@@ -715,6 +721,9 @@ const STYLES = `
 .set-colorrow { display: flex; gap: 6px; align-items: center; }
 .set-colorrow .set-input { flex: 1 1 auto; min-width: 0; }
 .set-colorpick { width: 44px; height: 34px; padding: 2px; flex: 0 0 auto; cursor: pointer; border: 1px solid var(--divider-color, rgba(0,0,0,.2)); border-radius: 8px; background: none; }
+.set-filterrow { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.set-filterrow .set-filter { flex: 1 1 auto; min-width: 0; }
+.set-filtercount { flex: 0 0 auto; font-size: .8em; opacity: .65; font-variant-numeric: tabular-nums; }
 .set-formactions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
 .pill-btn { padding: 6px 12px; border-radius: 8px; font: inherit; font-size: .86em; cursor: pointer;
   border: 1px solid var(--divider-color, rgba(0,0,0,.2));
@@ -768,6 +777,9 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     this._ruleForm = null;
     this._alertForm = null;
     this._groupForm = null;
+    // Device/service picker filters (in-place option rebuild; never re-render).
+    this._deviceFilter = "";
+    this._serviceFilter = "";
     this._auditFilter = { device: "", severity: "" };
   }
 
@@ -1694,6 +1706,92 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     );
   }
 
+  // Option builders for the filterable pickers (device + alert service).
+  // They return the full <option> markup plus shown/total counts so the
+  // form HTML and the in-place filter rebuild share one source of truth.
+  // The currently selected entry is pinned on top when the filter hides it,
+  // so filtering never silently loses the user's choice.
+  _deviceOptionHtml(selectedId, filter) {
+    const needle = String(filter || "").trim().toLowerCase();
+    const all = this._registryDevices();
+    const idOf = (device) => String((device && (device.device_id || device.id)) || "");
+    const matches = all.filter((device) => {
+      if (!needle) return true;
+      return [device.name_by_user, device.name, idOf(device)].some(
+        (part) => part && String(part).toLowerCase().includes(needle)
+      );
+    });
+    const selected = String(selectedId || "");
+    const visible = !!selected && matches.some((device) => idOf(device) === selected);
+    let tags = `<option value="">—</option>`;
+    if (selected && !visible) {
+      const pinned = all.find((device) => idOf(device) === selected);
+      if (pinned) {
+        tags += `<option value="${escapeHtml(idOf(pinned))}" selected>${escapeHtml(this._deviceLabel(pinned))}</option>`;
+      }
+    }
+    tags += matches
+      .map((device) => {
+        const id = idOf(device);
+        return `<option value="${escapeHtml(id)}"${id === selected ? " selected" : ""}>${escapeHtml(this._deviceLabel(device))}</option>`;
+      })
+      .join("");
+    if (!matches.length) {
+      tags += `<option value="" disabled>${escapeHtml(this._settingsText().noMatch)}</option>`;
+    }
+    return { tags, shown: matches.length, total: all.length };
+  }
+
+  _serviceOptionHtml(selectedName, filter) {
+    const needle = String(filter || "").trim().toLowerCase();
+    const all = this._alertServiceOptions();
+    const matches = needle ? all.filter((name) => String(name).toLowerCase().includes(needle)) : all;
+    const selected = String(selectedName || "");
+    let tags = `<option value="">—</option>`;
+    if (selected && !matches.includes(selected)) {
+      tags += `<option value="${escapeHtml(selected)}" selected>${escapeHtml(selected)}</option>`;
+    }
+    tags += matches
+      .map((name) => `<option value="${escapeHtml(name)}"${name === selected ? " selected" : ""}>${escapeHtml(name)}</option>`)
+      .join("");
+    if (!matches.length) {
+      tags += `<option value="" disabled>${escapeHtml(this._settingsText().noMatch)}</option>`;
+    }
+    return { tags, shown: matches.length, total: all.length };
+  }
+
+  // Rebuild one filterable <select> in place (no re-render → focus survives)
+  // and refresh the "shown/total" counter next to its filter input.
+  _applyPickerFilter(which) {
+    const root = this.shadowRoot;
+    if (!root) return;
+    const input = root.querySelector(`[data-setfilter="${which}"]`);
+    const select = root.querySelector(
+      which === "device" ? '[data-setfield="device_id"]' : '[data-setfield="service"]'
+    );
+    if (!select) return;
+    const active = this._activeForm();
+    const selected =
+      which === "device"
+        ? active && active.kind === "device"
+          ? active.form.device_id
+          : ""
+        : active && active.kind === "alert"
+          ? active.form.service
+          : "";
+    const value = input ? input.value : "";
+    const built =
+      which === "device"
+        ? this._deviceOptionHtml(selected, value)
+        : this._serviceOptionHtml(selected, value);
+    if (which === "device") this._deviceFilter = value;
+    else this._serviceFilter = value;
+    select.innerHTML = built.tags;
+    const row = input && input.closest ? input.closest(".set-filterrow") : null;
+    const count = row && row.querySelector(".set-filtercount");
+    if (count) count.textContent = built.shown + "/" + built.total;
+  }
+
   _deviceLabel(device) {
     if (!device) return "";
     return device.name_by_user || device.name || device.device_id || "";
@@ -1833,7 +1931,6 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
   }
 
   _settingsDeviceFormHtml(form, center, text) {
-    const devices = this._registryDevices();
     const groups = (center && center.settings && center.settings.groups) || {};
     const groupOptions = Object.entries(groups)
       .map(([gid, group]) => {
@@ -1841,12 +1938,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
         return `<option value="${escapeHtml(gid)}"${form.group_id === gid ? " selected" : ""}>${escapeHtml(name)}</option>`;
       })
       .join("");
-    const deviceOptions = devices
-      .map((device) => {
-        const id = device.device_id || device.id;
-        return `<option value="${escapeHtml(id)}"${form.device_id === id ? " selected" : ""}>${escapeHtml(this._deviceLabel(device))}</option>`;
-      })
-      .join("");
+    const devOptions = this._deviceOptionHtml(form.device_id, this._deviceFilter);
     const entities = this._entitiesForDevice(form.device_id);
     const entityOptions = entities
       .map((entity) => {
@@ -1871,7 +1963,9 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       `<div class="set-form">` +
       `<h4>${escapeHtml(form.subentry_id ? text.editTitle : text.addTitle)}</h4>` +
       `<div class="set-field"><label>${escapeHtml(text.fDeviceName)}</label><input type="text" class="set-input" data-setfield="name" value="${escapeHtml(form.name || "")}"></div>` +
-      `<div class="set-field"><label>${escapeHtml(text.fDevice)}</label><select class="set-select" data-setfield="device_id" data-setrerender="1"><option value="">—</option>${deviceOptions}</select></div>` +
+      `<div class="set-field"><label>${escapeHtml(text.fDevice)}</label>` +
+      `<div class="set-filterrow"><input type="text" class="set-input set-filter" data-setfilter="device" value="${escapeHtml(this._deviceFilter || "")}" placeholder="${escapeHtml(text.filterDevice)}" autocomplete="off"><span class="set-filtercount">${devOptions.shown}/${devOptions.total}</span></div>` +
+      `<select class="set-select" data-setfield="device_id" data-setrerender="1">${devOptions.tags}</select></div>` +
       `<div class="set-field"><label>${escapeHtml(text.fRepEntity)}</label><select class="set-select" data-setfield="rep_entity"><option value="">${escapeHtml(form.device_id ? text.selectRepEntity : text.selectDeviceFirst)}</option>${entityOptions}</select></div>` +
       `<div class="set-field"><label>${escapeHtml(text.fRepMode)}</label><select class="set-select" data-setfield="rep_mode" data-setrerender="1">${modeOptions}</select></div>` +
       attrField +
@@ -2095,14 +2189,14 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       const labels = { normal: text.sevNormal, info: text.sevInfo, warning: text.sevWarning, critical: text.sevCritical, offline: text.sevOffline };
       return `<option value="${level}"${form.severity === level ? " selected" : ""}>${escapeHtml(labels[level])}</option>`;
     }).join("");
-    const serviceOptions = this._alertServiceOptions()
-      .map((name) => `<option value="${escapeHtml(name)}"${form.service === name ? " selected" : ""}>${escapeHtml(name)}</option>`)
-      .join("");
+    const svcOptions = this._serviceOptionHtml(form.service, this._serviceFilter);
     return (
       `<div class="set-form">` +
       `<h4>${escapeHtml(form.index == null ? text.addAlert : text.editAlert)}</h4>` +
       `<div class="set-field"><label>${escapeHtml(text.fAlertSeverity)}</label><select class="set-select" data-setfield="severity">${sevOptions}</select></div>` +
-      `<div class="set-field"><label>${escapeHtml(text.fAlertService)}</label><select class="set-select" data-setfield="service"><option value="">—</option>${serviceOptions}</select></div>` +
+      `<div class="set-field"><label>${escapeHtml(text.fAlertService)}</label>` +
+      `<div class="set-filterrow"><input type="text" class="set-input set-filter" data-setfilter="service" value="${escapeHtml(this._serviceFilter || "")}" placeholder="${escapeHtml(text.filterService)}" autocomplete="off"><span class="set-filtercount">${svcOptions.shown}/${svcOptions.total}</span></div>` +
+      `<select class="set-select" data-setfield="service">${svcOptions.tags}</select></div>` +
       `<div class="set-field"><label>${escapeHtml(text.fAlertTarget)}</label><input type="text" class="set-input" data-setfield="entity_ids" value="${escapeHtml(form.entity_ids || "")}" placeholder="notify.mobile_app, script.x"></div>` +
       `<div class="set-field"><label>${escapeHtml(text.fAlertData)}</label><textarea class="set-input" rows="3" data-setfield="data">${escapeHtml(form.data || "")}</textarea></div>` +
       `<div class="set-field"><label>${escapeHtml(text.fAlertCooldown)}</label><input type="number" class="set-input" min="0" data-setfield="cooldown_seconds" value="${escapeHtml(String(form.cooldown_seconds != null ? form.cooldown_seconds : 1800))}"></div>` +
@@ -2315,6 +2409,9 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
         }
       });
     });
+    root.querySelectorAll("[data-setfilter]").forEach((el) => {
+      el.addEventListener("input", () => this._applyPickerFilter(el.dataset.setfilter));
+    });
     root.querySelectorAll("[data-colorpick]").forEach((el) => {
       el.addEventListener("input", () => {
         this._clearSettingsError();
@@ -2356,6 +2453,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
         subentry_id: null, name: "", device_id: "", rep_entity: "",
         rep_mode: "state", rep_attribute: "", labels: [], group_id: "",
       };
+      this._deviceFilter = "";
       this._settingsError = null;
       this._render();
       return;
@@ -2380,6 +2478,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
         })),
         group_id: device.group_id || "",
       };
+      this._deviceFilter = "";
       this._settingsError = null;
       this._render();
       return;
@@ -2465,6 +2564,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     }
     if (action === "add-alert") {
       this._alertForm = { index: null, severity: "warning", service: "", entity_ids: "", data: "", cooldown_seconds: 1800, enabled: true };
+      this._serviceFilter = "";
       this._settingsError = null;
       this._render();
       return;
@@ -2482,6 +2582,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
         cooldown_seconds: rule.cooldown_seconds != null ? rule.cooldown_seconds : 1800,
         enabled: rule.enabled !== false,
       };
+      this._serviceFilter = "";
       this._render();
       return;
     }
