@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.14";
+const CARD_VERSION = "0.8.15";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -1958,6 +1958,46 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     );
   }
 
+  // Kind-aware suggestions for the condition-value field. Built from live
+  // states so the dropdown follows the selected Entity kind; free typing stays
+  // allowed and the backend validator remains the authority on what is valid.
+  _ruleConditionOptions(kind) {
+    const hass = this._hass || {};
+    const states = hass.states && typeof hass.states === "object" ? hass.states : null;
+    const registry = Array.isArray(hass.entities) ? hass.entities : [];
+    const ids = states
+      ? Object.keys(states)
+      : registry.map((item) => item && item.entity_id).filter(Boolean);
+    if (kind === "domain") {
+      return [...new Set(ids.map((id) => String(id).split(".")[0]))].sort();
+    }
+    if (kind === "device_class") {
+      const out = new Set();
+      if (states) {
+        for (const id of ids) {
+          const attrs = states[id] && states[id].attributes;
+          const dc = attrs && attrs.device_class;
+          if (dc) out.add(String(dc));
+        }
+      }
+      return [...out].sort();
+    }
+    // entity_id: entities already wired into registered devices (rep + labels)
+    // first — those are the ones a rule can hit today — then everything else.
+    const monitored = new Set();
+    const center = this._settingsCenter();
+    for (const device of (center && center.devices) || []) {
+      const rep = device.rep || {};
+      if (rep.entity_id) monitored.add(rep.entity_id);
+      for (const label of device.labels || []) {
+        if (label && label.entity_id) monitored.add(label.entity_id);
+      }
+    }
+    const head = [...monitored].sort();
+    const rest = ids.filter((id) => !monitored.has(id)).sort();
+    return head.concat(rest);
+  }
+
   _settingsRuleFormHtml(form, text) {
     const kindOptions = ["domain", "device_class", "entity_id"]
       .map((kind) => {
@@ -1978,11 +2018,15 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       })
       .join("");
     const colorValue = /^#[0-9a-fA-F]{6}$/.test(form.color || "") ? form.color : "#c62828";
+    const condListId = "udmc-rule-cond-values";
+    const condOptionTags = this._ruleConditionOptions(form.condition_type || "domain")
+      .map((value) => `<option value="${escapeHtml(value)}"></option>`)
+      .join("");
     return (
       `<div class="set-form">` +
       `<h4>${escapeHtml(form.index == null ? text.addRule : text.editRule)}</h4>` +
       `<div class="set-field"><label>${escapeHtml(text.fRuleKind)}</label><select class="set-select" data-setfield="condition_type">${kindOptions}</select></div>` +
-      `<div class="set-field"><label>${escapeHtml(text.fRuleCondition)}</label><input type="text" class="set-input" data-setfield="condition_value" value="${escapeHtml(form.condition_value || "")}" placeholder="sensor / battery / sensor.p130"></div>` +
+      `<div class="set-field"><label>${escapeHtml(text.fRuleCondition)}</label><input type="text" class="set-input" data-setfield="condition_value" list="${condListId}" value="${escapeHtml(form.condition_value || "")}" placeholder="sensor / battery / sensor.p130"><datalist id="${condListId}">${condOptionTags}</datalist></div>` +
       `<div class="set-field"><label>${escapeHtml(text.fRuleThresholdOp)}</label><select class="set-select" data-setfield="threshold_op">${opOptions}</select></div>` +
       `<div class="set-field"><label>${escapeHtml(text.fRuleThresholdValue)}</label><input type="text" class="set-input" data-setfield="threshold_value" value="${escapeHtml(form.threshold_value == null ? "" : String(form.threshold_value))}" placeholder="-80"></div>` +
       `<div class="set-field"><label>${escapeHtml(text.fRuleSeverity)}</label><select class="set-select" data-setfield="severity">${sevOptions}</select></div>` +
@@ -2257,6 +2301,12 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
             active.form.rep_entity = "";
             active.form.labels = [];
           }
+          this._render();
+        }
+        if (active.kind === "rule" && field === "condition_type") {
+          // The value's meaning is kind-specific: drop the stale one and let the
+          // re-render rebuild the suggestion list for the new kind.
+          active.form.condition_value = "";
           this._render();
         }
       });

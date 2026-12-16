@@ -48,6 +48,17 @@
       { entity_id: "switch.c", device_id: "dev2", name: "Switch C" },
       { entity_id: "sensor.d", device_id: "dev2", name: "Sensor D" }
     ],
+    // Live states feed the rule form's kind-aware condition suggestions.
+    // sensor.e carries a deliberately hostile device_class to prove option
+    // markup stays escaped.
+    states: {
+      "sensor.a": { entity_id: "sensor.a", state: "1", attributes: { device_class: "voltage", unit_of_measurement: "V" } },
+      "sensor.b": { entity_id: "sensor.b", state: "5", attributes: {} },
+      "sensor.p130_wifi": { entity_id: "sensor.p130_wifi", state: "-65.1", attributes: { device_class: "signal_strength", unit_of_measurement: "dBm" } },
+      "sensor.e": { entity_id: "sensor.e", state: "on", attributes: { device_class: "we<ird" } },
+      "switch.c": { entity_id: "switch.c", state: "off", attributes: {} },
+      "sensor.d": { entity_id: "sensor.d", state: "unavailable", attributes: {} }
+    },
     connection: { sendMessagePromise: () => Promise.resolve() },
     config: { version: "2026.12.2" }
   };
@@ -201,6 +212,57 @@
     check("valid save succeeds after a prior error",
       serviceCalls.length === 1 && serviceCalls[0].service === "add_device" && !el._settingsError,
       "calls=" + serviceCalls.length + " err=" + el._settingsError);
+
+    // --- severity rule form: kind-aware condition-value suggestions ---
+    el._settingsTab = "severity";
+    el._settingsAction("add-rule");
+    await sleep(40);
+    sr = el.shadowRoot;
+    const condIn = sr.querySelector('[data-setfield="condition_value"]');
+    const condListId = condIn && condIn.getAttribute("list");
+    check("condition input references a datalist", !!condListId, "list=" + condListId);
+    const optsOf = (listEl) => (listEl ? [...listEl.querySelectorAll("option")].map((o) => o.value) : []);
+    let condList = condListId ? sr.querySelector("#" + condListId) : null;
+    check("datalist rendered", !!condList);
+    const domainOpts = optsOf(condList);
+    check("domain kind suggests live domains",
+      domainOpts.includes("sensor") && domainOpts.includes("switch") && !domainOpts.includes(""),
+      "opts=" + domainOpts.join(","));
+
+    setVal(condIn, "sensor", "input");
+    check("manual condition value syncs", el._ruleForm && el._ruleForm.condition_value === "sensor",
+      "value=" + (el._ruleForm && el._ruleForm.condition_value));
+
+    setVal(sr.querySelector('[data-setfield="condition_type"]'), "device_class", "change");
+    await sleep(40);
+    sr = el.shadowRoot;
+    check("kind switch clears stale condition value",
+      el._ruleForm && el._ruleForm.condition_value === "",
+      "value=" + (el._ruleForm && el._ruleForm.condition_value));
+    condList = sr.querySelector("#" + condListId);
+    const dcOpts = optsOf(condList);
+    check("device_class kind suggests live device classes",
+      dcOpts.includes("signal_strength") && dcOpts.includes("voltage"),
+      "opts=" + dcOpts.join(","));
+    check("hostile option value stays escaped in markup",
+      sr.querySelector(".set-form").innerHTML.includes("we&lt;ird"),
+      "raw '<' leaked into option markup");
+
+    setVal(sr.querySelector('[data-setfield="condition_type"]'), "entity_id", "change");
+    await sleep(40);
+    sr = el.shadowRoot;
+    condList = sr.querySelector("#" + condListId);
+    const entIdOpts = optsOf(condList);
+    check("entity_id kind lists entities, monitored first",
+      entIdOpts[0] === "sensor.a" && entIdOpts.includes("sensor.p130_wifi") && entIdOpts.includes("switch.c"),
+      "opts=" + entIdOpts.join(","));
+    check("kind select keeps the chosen kind",
+      sr.querySelector('[data-setfield="condition_type"]').value === "entity_id");
+
+    setVal(sr.querySelector('[data-setfield="condition_value"]'), "custom.thing", "input");
+    check("free-typed value outside the list is kept",
+      el._ruleForm && el._ruleForm.condition_value === "custom.thing",
+      "value=" + (el._ruleForm && el._ruleForm.condition_value));
 
     publish({ passed: results.filter((r) => r.pass).length, total: results.length, results });
   })().catch(fail);
