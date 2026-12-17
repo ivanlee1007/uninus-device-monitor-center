@@ -792,3 +792,41 @@ test("alert service options tolerate missing or malformed services", () => {
   card._hass = { services: { notify: null, script: 42, homeassistant: { restart: {} } } };
   assert.deepEqual(card._alertServiceOptions(), ["homeassistant.restart"]);
 });
+
+
+test("drawer edit button jumps to the device editor for that device", async () => {
+  const card = newCard({});
+  card.hass = makeHass(makeSnapshot([makeDevice(1), makeDevice(2)]));
+  await settle();
+  card._drawerSubentryId = "sub-2";
+  card._render();
+  const btn = card.shadowRoot.querySelector("#drawer-edit-device");
+  assert.ok(btn, "drawer edit button renders");
+  assert.equal(btn.dataset.subentryId, "sub-2");
+  card._openDeviceEditor("sub-2");
+  assert.equal(card._settingsOpen, true, "settings overlay opens");
+  assert.equal(card._settingsTab, "devices");
+  assert.ok(card._deviceForm, "device form populated");
+  assert.equal(card._deviceForm.subentry_id, "sub-2");
+  assert.equal(card._deviceForm.name, "水桶 2");
+  assert.equal(card._deviceForm.device_id, "dev-2");
+  assert.equal(card._deviceForm.rep_entity, "sensor.a2");
+  // unknown id: no-op, must not clobber the open form
+  card._openDeviceEditor("sub-999");
+  assert.equal(card._deviceForm.subentry_id, "sub-2");
+});
+
+test("device editor never leaks computed severity objects into the form", async () => {
+  const dev = makeDevice(1, {
+    labels: [{ entity_id: "sensor.b1", mode: "state", severity: { level: "warning", color: "#123456" } }],
+  });
+  const card = newCard({});
+  card.hass = makeHass(makeSnapshot([dev]));
+  await settle();
+  card._openDeviceEditor("sub-1");
+  assert.equal(card._deviceForm.labels.length, 1);
+  assert.equal(card._deviceForm.labels[0].severity, "", "computed object must map to follow-rules");
+  // same guard on the settings-table edit path
+  card._settingsAction("edit-device", { dataset: { subentryId: "sub-1" } });
+  assert.equal(card._deviceForm.labels[0].severity, "");
+});

@@ -145,6 +145,19 @@ class FakeShadowRoot {
       });
       this.controls.push(control);
     }
+    // v0.8.18: drawer header edit-device button — captured WITH id + dataset
+    // so one control serves both queries (same shape as the group-chips).
+    // Must run before the generic id pass: that regex is greedy and would
+    // capture the trailing data-subentry-id attribute as the element's id.
+    for (const match of value.matchAll(/<button\b[^>]*id="drawer-edit-device"[^>]*>/g)) {
+      const attrs = match[0];
+      this.controls.push(new FakeControl({
+        tagName: "BUTTON",
+        className: "pill-btn drawer-edit",
+        id: "drawer-edit-device",
+        dataset: { subentryId: decode(attrs.match(/data-subentry-id="([^"]*)"/)?.[1]) },
+      }));
+    }
     // Everything addressed by id (inputs, selects, buttons, drawer parts).
     for (const match of value.matchAll(/<(input|select|button|div|aside)\b[^>]*\bid="([^"]+)"[^>]*>/g)) {
       const [, tag, id] = match;

@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.8.17";
+const CARD_VERSION = "0.8.18";
 const SNAPSHOT_COMMAND = "uninus_device_monitor_center/snapshot";
 const DISPLAY_MODE_GRID = "grid";
 const DISPLAY_MODE_WALL = "wall";
@@ -88,6 +88,7 @@ const UI_TEXT = {
     setHint: "每台監視裝置 = 一個 config subentry。子卡由卡片自動渲染,無需手動新增 Lovelace 卡片。",
     saving: "儲存中…",
     edit: "編輯",
+    editDevice: "編輯設備",
     delete: "刪除",
     noRows: "尚無資料",
     setTab_devices: "📱 裝置與子卡",
@@ -256,6 +257,7 @@ const UI_TEXT = {
     setHint: "Each monitored device = one config subentry. Sub-cards render automatically from the master card.",
     saving: "Saving…",
     edit: "Edit",
+    editDevice: "Edit device",
     delete: "Delete",
     noRows: "No rows",
     setTab_devices: "📱 Devices & sub-cards",
@@ -1348,6 +1350,7 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
       (drawerSev.level
         ? `<span class="sev-chip">${escapeHtml(drawerSev.name)}</span>`
         : "") +
+      `<button type="button" class="pill-btn drawer-edit" id="drawer-edit-device" data-subentry-id="${escapeHtml(this._drawerSubentryId)}">${escapeHtml(text.editDevice)}</button>` +
       `<button type="button" class="icon-btn" id="drawer-close" aria-label="${escapeHtml(text.close)}">✕</button>` +
       "</header>" +
       '<div class="drawer-body">' +
@@ -1618,6 +1621,10 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     if (container && this._arrange) this._bindArrangeDnd(container);
     const close = root.querySelector("#drawer-close");
     if (close) close.addEventListener("click", () => this._closeDrawer());
+    const editDeviceBtn = root.querySelector("#drawer-edit-device");
+    if (editDeviceBtn) {
+      editDeviceBtn.addEventListener("click", () => this._openDeviceEditor(editDeviceBtn.dataset.subentryId));
+    }
     const backdrop = root.querySelector("#drawer-backdrop");
     if (backdrop) backdrop.addEventListener("click", () => this._closeDrawer());
     root.querySelectorAll("#open-settings").forEach((button) => {
@@ -1671,6 +1678,38 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     this._settingsOpen = true;
     this._settingsError = null;
     this._render();
+  }
+
+  // Drawer -> settings jump: open the device editor for one device (same form
+  // and save path as the settings table's edit action). Unknown ids no-op.
+  _openDeviceEditor(subentryId) {
+    const center = this._selectedCenter(this._centers());
+    const device = ((center && center.devices) || []).find(
+      (item) => item.subentry_id === subentryId
+    );
+    if (!device) return;
+    const rep = device.rep || {};
+    this._settingsTab = "devices";
+    this._deviceForm = {
+      subentry_id: device.subentry_id,
+      name: device.name || "",
+      device_id: device.device_id || "",
+      rep_entity: rep.entity_id || "",
+      rep_mode: rep.mode || "state",
+      rep_attribute: rep.attribute || "",
+      labels: (device.labels || []).map((label) => ({
+        entity_id: label.entity_id || "",
+        mode: label.mode || "state",
+        attribute: label.attribute || "",
+        // The snapshot's severity is the COMPUTED object, never the configured
+        // string — only carry real strings so saves can't silently reset it.
+        severity: typeof label.severity === "string" ? label.severity : "",
+      })),
+      group_id: device.group_id || "",
+    };
+    this._deviceFilter = "";
+    this._settingsError = null;
+    this._openSettings();
   }
 
   _closeSettings() {
@@ -2474,7 +2513,9 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
           entity_id: label.entity_id || "",
           mode: label.mode || "state",
           attribute: label.attribute || "",
-          severity: label.severity || "",
+          // Computed severity objects must never reach the form (see
+          // _openDeviceEditor); only configured strings survive.
+          severity: typeof label.severity === "string" ? label.severity : "",
         })),
         group_id: device.group_id || "",
       };
