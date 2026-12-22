@@ -785,6 +785,18 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
     this._auditFilter = { device: "", severity: "" };
   }
 
+  static getStubConfig() {
+    return { display_mode: DEFAULT_DISPLAY_MODE };
+  }
+
+  static getConfigElement() {
+    return document.createElement("uninus-device-monitor-center-card-editor");
+  }
+
+  getCardSize() {
+    return 6;
+  }
+
   setConfig(config) {
     const raw = config && typeof config === "object" ? config : {};
     const mode = KNOWN_DISPLAY_MODES.includes(raw.display_mode)
@@ -2986,9 +2998,93 @@ class UninusDeviceMonitorCenterCard extends HTMLElement {
   }
 }
 
+class UninusDeviceMonitorCenterCardEditor extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = {};
+    this._centers = [];
+    this._centersLoaded = false;
+  }
+
+  setConfig(config) {
+    const raw = config && typeof config === "object" ? config : {};
+    this._config = {
+      title: typeof raw.title === "string" ? raw.title : "",
+      entry_id: typeof raw.entry_id === "string" ? raw.entry_id : "",
+      display_mode: KNOWN_DISPLAY_MODES.includes(raw.display_mode) ? raw.display_mode : DEFAULT_DISPLAY_MODE,
+    };
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+    this._loadCenters();
+  }
+
+  async _loadCenters() {
+    if (!this._hass || typeof this._hass.callWS !== "function") return;
+    try {
+      const snapshot = await this._hass.callWS({ type: SNAPSHOT_COMMAND });
+      this._centers = Array.isArray(snapshot?.centers) ? snapshot.centers.filter((c) => c && c.entry_id) : [];
+    } catch {
+      this._centers = [];
+    }
+    this._centersLoaded = true;
+    this._render();
+  }
+
+  _dispatch() {
+    this.dispatchEvent(new CustomEvent("config-changed", {
+      detail: {
+        config: {
+          type: "custom:uninus-device-monitor-center-card",
+          title: this._config.title || undefined,
+          entry_id: this._config.entry_id || undefined,
+          display_mode: this._config.display_mode,
+        },
+      },
+      bubbles: true, composed: true,
+    }));
+  }
+
+  _render() {
+    if (!this.shadowRoot) return;
+    const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const en = String(this._hass?.language || "").toLowerCase().startsWith("en");
+    const modeLabels = en ? { grid: "Card grid", wall: "Heat wall" } : { grid: "卡片網格", wall: "熱力磚牆" };
+    const centerOptions = this._centers
+      .map((c) => `<option value="${esc(c.entry_id)}" ${c.entry_id === this._config.entry_id ? "selected" : ""}>${esc(c.title || c.entry_id)}</option>`)
+      .join("");
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display: block; }
+        .row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+        label { font-weight: 500; }
+        input, select { padding: 8px; border: 1px solid var(--divider-color); border-radius: 8px;
+          background: var(--card-background-color); color: var(--primary-text-color); }
+        .hint { color: var(--secondary-text-color); font-size: 13px; }
+      </style>
+      <div class="row"><label>${en ? "Title" : "標題"}</label><input id="title" value="${esc(this._config.title)}"></div>
+      <div class="row"><label>${en ? "Display mode" : "顯示模式"}</label>
+        <select id="display_mode">${KNOWN_DISPLAY_MODES.map((m) => `<option value="${m}" ${m === this._config.display_mode ? "selected" : ""}>${modeLabels[m]}</option>`).join("")}</select></div>
+      <div class="row"><label>${en ? "Center" : "監控中心"}</label>
+        <select id="entry_id"><option value="">${en ? "Automatic (first center)" : "自動（第一個中心）"}</option>${centerOptions}</select>
+        ${!this._centersLoaded ? `<span class="hint">${en ? "Loading centers…" : "讀取中心清單中…"}</span>` : ""}</div>`;
+    this.shadowRoot.querySelector("#title")?.addEventListener("input", (e) => { this._config.title = e.target.value; this._dispatch(); });
+    this.shadowRoot.querySelector("#display_mode")?.addEventListener("change", (e) => { this._config.display_mode = e.target.value; this._dispatch(); });
+    this.shadowRoot.querySelector("#entry_id")?.addEventListener("change", (e) => { this._config.entry_id = e.target.value; this._dispatch(); });
+  }
+}
+
 customElements.define(
   "uninus-device-monitor-center-card",
   UninusDeviceMonitorCenterCard
+);
+customElements.define(
+  "uninus-device-monitor-center-card-editor",
+  UninusDeviceMonitorCenterCardEditor
 );
 
 window.customCards = window.customCards || [];
@@ -2996,5 +3092,4 @@ window.customCards.push({
   type: "uninus-device-monitor-center-card",
   name: "UNiNUS Device Monitoring Center",
   description: "監控中心裝置健康儀表板 / Device health dashboard (proposal E)",
-  preview: false,
 });
